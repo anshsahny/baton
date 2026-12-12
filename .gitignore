@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+# local IDE / work tooling, never publish
+.codesight/
+.claude/settings.local.json
+
+# Forge
+/.forge/
+
+# Forge agent skills (reinstall with: forge skills install --agent claude --scope project)
+.claude/skills/

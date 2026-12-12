@@ -1,0 +1,19 @@
+modules:
+  jira:globalPage:
+    - key: baton-hello-world-page
+      resource: main
+      resolver:
+        function: resolver
+      title: Baton
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/hello-world/build
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/69c8139e-847b-44a8-8f25-8f47ecccd48f
