@@ -409,3 +409,71 @@ Deployed v9.0.0 → v9.4.0 to development. Six new scopes made v9 a major versio
 - Resolvers have a 25 s limit and consumers can't act as the user (Spike C), so the UI runs one seeding step per call. State lives in KVS (`demo:workspace`), and a 60 s `FAIL_IF_EXISTS` lock (`demo:lock`) stops double clicks.
 - Every step is idempotent: the project and space are saved right after creation, and work items and pages created by a call that died before saving are found again (by summary in the Baton-created project, by title in the Baton-created space).
 - Only the person who created the workspace can continue or remove it.
+
+## Phase 3: Handoff engine (2026-12-13)
+
+Five minor deploys to development from v9.5.0 (still major 9: no new scopes). The `handoff` custom entity's `by-creator` index was already ACTIVE when checked about a minute after the first deploy (the docs say indexing takes at least 5 minutes), and each minor version reached the demo site without a manual upgrade.
+
+### What was verified on the demo site (from the UI, checked in `forge logs`)
+- **Packs for Ansh (himself) and for Ada Isadora (another user)**, three builds each. Every gather step ran as the user in 0.3–3.3 s (graph 1.2–3.3 s, Jira 0.8–1.6 s, page editors and teams 0.7–1.6 s, people 0.3–0.8 s); the consumer built each pack in 0.4–1.9 s.
+- **Final pack for Ansh:** 15 open work items, 10 pages, 20 teams, 21 risks (6 high), and a suggestion for all 25 items that need a new owner. Examples:
+  - PHX2-10 → Ada Isadora, high ("Waiting on this (PHX2-13)").
+  - PHX2-17 and PHX2-18 → Ada, high ("Owns the epic").
+  - PCI items → Alana Grant, medium ("Works on 2 other items in the epic").
+  - Risks include "Ada Isadora is waiting on PHX2-10", items due within a week, PHX2-20 due the day after his last day, 3 blocked items, and 10 pages nobody else has edited.
+- **Final pack for Ada:** 7 open work items, 4 of them read from Jira only and labelled (EO-6, MOBL-19, MOBL-23, INV-291 in other projects). Also 17 pages and 16 risks: EO-6 overdue, PHX2-13 due after her last day and blocked by PHX2-10, and 12 single-owner pages. Suggestions include PHX2-13 → Ansh, high (score 14.5), and the MOBL items → Mitch Davis (owns their epics).
+- **Demo link repair:** re-running Create demo workspace ran only the new "Check blocker direction" step: `6 fixed, 0 already right`.
+- **One-retry rule:** two retries, both in Diagnostics. Watched content recovered. Created content failed again (on its second page), and Diagnostics showed a warning.
+- **Not verified on the site:**
+  - In-flight code, meetings, goals and projects: the site has no pull requests, calendar or Loom data, and no goals owned by these users.
+  - Solo mode and the Jira-failure fallback: unit tests only.
+  - The "may be incomplete" section warning in the UI: unit tests only, plus a check of the stored data.
+
+### Surprises
+- **The `roles`-filtered content queries fail intermittently, as in Phase 1.** "Created pages and posts" returned `OperationNotSupported` "In evaluation not implemented yet" (with a null `graphStore.cypherQueryV2`). Today that happened 4 times across about a dozen `roles`-filtered runs, and once it left a pack's Knowledge section empty, with the UI saying the person had created nothing. Decisions:
+  - **one retry for this exact error**, approved by Ansh; the CLAUDE.md rule now names it (`isKnownTransientError`);
+  - **section gaps**: when a source fails, its section says it may be incomplete instead of claiming there is nothing; **Rebuild** starts a fresh pack.
+- **Jira's create-link body is the reverse of how links read.**
+  - Reading (documented): on an issue, an `issuelinks` entry with `inwardIssue` is labelled with the type's inward text ("is blocked by"), and one with `outwardIssue` with the outward text ("blocks"). Baton reads links this way.
+  - Creating (observed): `POST /rest/api/3/issueLink` with `outwardIssue: A, inwardIssue: B` produced "B blocks A". The Phase 2 seeder sent the source as `outwardIssue`, so all 6 demo blockers were reversed.
+  - Fixed in `createIssueLink`. The seeder's new `linkDirection` step replaces reversed links in place, and on new workspaces it only checks them.
+- **Deleted items crowd the graph's pages more and more.** Ansh's broad work query read 47 items + 53 unavailable in 4 pages, then 99 items + 101 unavailable in 8 pages, and still had more. Pack queries now read up to 8 pages (about 3 s). Every demo Create/Remove adds to this; before recording the demo, check whether the graph has dropped them, or use a fresh account.
+- **Graph page contributors were empty for 7 of 27 pages.** A page always has its creator, so empty means not indexed. Confluence page history (`GET /wiki/api/v2/pages/{id}/versions`, `read:page:confluence`) filled in all 7.
+- **The graph's assigned query for Ada (as seen by Ansh) missed her 4 items in other projects** that Jira returned. Whether that's indexing lag or what the graph shows one person about another is unknown. Jira is authoritative for open work, so the pack is complete either way.
+- Workload numbers on the demo site range widely: Alana Grant has 2,450 open items, Ansh 15. The first thresholds called 15 "heavy" and lowered Ansh's strong matches, so they were raised (below).
+- Packs saved before a field was added (`gaps`) crashed the Handoffs view. Packs are now upgraded on read (`upgradePack`), and each tab sits inside an error boundary.
+
+### Design notes
+- **Flow:**
+  1. `startHandoff`;
+  2. four gather steps, each one resolver call as the user (graph, Jira, page editors and teams, people);
+  3. a queue event;
+  4. the consumer runs the pure `buildPack`;
+  5. the UI polls `getHandoff`.
+- **Storage:** the `handoff` entity holds status, steps and summary (index `by-creator`: partition `createdBy`, range `updatedAt`). The gathered context and the pack are gzipped into chunked KVS keys. Only the creator can read a handoff.
+- **Sources:**
+  - Teamwork Graph first.
+  - Jira REST decides what is open: it searches the person's open work, looks up linked items and epics, and fetches the other items in their epics.
+  - Confluence page history fills in page editors.
+  - Workload comes from Jira `approximate-count`; profiles from `user/bulk`.
+  - No Confluence page search fallback: it would need a new scope.
+- **Scoring (`src/core/successors.ts`):**
+  - Ties to the item:
+    - edited the page or reviews the PR: 4;
+    - waiting on it, works on a linked item, commented, or owns the epic: 3;
+    - other items in the same epic: 2 (2.5 for an epic's children);
+    - attends the meeting: 2;
+    - reported it: 1.
+  - Ties to the person: same team 1.5; works with them on several items 0.5 per item.
+  - Workload: ≤5 open +0.5; ≥20 open −0.25 per item over 19 (at most −4); ≥30 lowers high to medium.
+  - Confidence: high needs at least 3 points of ties to the item and a score of 3.5; medium needs any tie to the item; team or collaboration alone is low.
+  - Once candidates are looked up, only those people (active, not apps) are suggested.
+- **Risks (`src/core/risks.ts`):**
+  - someone else waiting on their open work (high);
+  - blocked by unfinished work;
+  - overdue, due within 7 days (high) or 14 days;
+  - due within 30 days after their last day;
+  - pull requests with no other reviewer (high) or one;
+  - pages nobody else edited;
+  - upcoming meetings they created (`ExternalCalendarEvent` has no organiser field).
+- **Pack digest:** development only, each pack logs a one-line-per-item `handoff.digest`. It contains names, so it never runs in production.
