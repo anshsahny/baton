@@ -642,14 +642,17 @@ Two minor deploys to development (9.14.0, then 9.15.0 to fix the links; see Surp
   - The work item and the page had `site: true` at every step.
   - Not provable from these logs: whether each comment was kept or updated rather than posted again. The log line didn't say, though the activity log does. From 9.16.0, `handoff.audit` carries `how` (created, found, posted, kept or updated).
   - In `handoff.run.done` after a re-run, `ms` counts from the first run's start.
-- **Still to check on the site:** Ansh to look at:
-  - the reassignments;
-  - how the comments look in Jira;
-  - the Handoff work item and the handover page, and the link between them;
-  - the issue panel;
-  - the development re-run check.
-
-  I check `forge logs` alongside.
+- **Ansh's check on the site (after the re-run check, 9.16.0):** he went through this checklist and reported that everything looked right:
+  - the activity log for the re-run: PHX2-25 found again, the page updated, and the 15 comments updated rather than posted again;
+  - one work item (PHX2-7) with a single Baton comment, marked edited, whose "tracked in PHX2-25" link opens the site;
+  - the PHX2-25 and handover page links from Baton, the page reading well, and its "Tracked in" link;
+  - the Baton panel added on PHX2-25, and "Open in Baton" going to the handoff.
+- **Not tested on the site:**
+  - A real failure and "Retry failed": nothing failed, so retry was only seen in the harness.
+  - The panel as someone other than the person who ran the handoff.
+  - The path where Confluence isn't connected, or where no page is chosen.
+  - Whether watchers were emailed when the 15 comments were updated (with `notifyUsers=false` they shouldn't have been).
+  - Someone who has never seen Baton doing this unguided.
 
 ### Design notes
 - **Writes only from the UI, after confirmation, as the user.**
