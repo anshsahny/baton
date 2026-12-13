@@ -277,3 +277,65 @@ The whole run cost about **$0.05**. Cost is computed from `usage` × the `list()
   - Caveat: the synthetic test is easy. Extraction quality on realistic seeded content still has to be checked when that phase is built.
 - **Cost per handover is negligible:** about $0.01–0.05 even with 5–10 documents on Haiku plus one Sonnet synthesis. Keep `max_completion_tokens` set, and record `usage` in the audit record.
 - **Not tested:** `stream()`, Forge Realtime push (we polled KVS every 5 s instead; push-to-result was 11 s including the poll interval), rate-limit and error responses, and prompts near the context limits.
+
+### Step 9: Spike F, Rovo agent, work item and MCP (2026-12-13) ✅
+
+Setup (app v7.1.0; adding `rovo:agent`, `action` and `rovo:mcp` was a **minor** version, applied without an upgrade prompt):
+- `rovo:agent` "Baton (spike)" with one `action` "Baton probe" (`actionVerb: GET`, one optional string input `person`).
+- `rovo:mcp` "Baton Context" exposing the same action.
+- `app.rovo` metadata (`tag: baton`, description ≤ 100 chars, keywords ≤ 50 chars combined). This becomes mandatory for `rovo:mcp` and `rovo:skill` apps on Jan 5, 2027. Lint accepted it.
+- The action resolves `person` via Jira user search (as user), then runs `atlassianUserAssignedJiraWorkItems` (as user), reads KVS, and returns compact JSON.
+
+| Surface | Works | Action time | What the function received |
+|---|---|---|---|
+| Rovo chat, opened from our page with `rovo.open({type:'forge', agentKey, agentName, prompt})` | ✅ (`rovo.isEnabled()` = true) | 1.1–1.4 s | `payload.context`: `agentId, accountId, cloudId, moduleKey, userAccess`; `payload.orgId`. `installContext` = **Jira** site ARI |
+| Work item assigned to the agent | ✅ after opt-in (below) | 0.8–1.8 s | As chat, plus **`payload.context.jira` = `{resourceType: issue, issueKey: PLAT-33511, projectKey: PLAT, …}`**, deterministic, not LLM-supplied |
+| External MCP client (Claude Code, `claude mcp add --transport http … https://mcp.atlassian.com/forge/<appId>`, then OAuth via `/mcp`) | ✅ | 1.6 s | `payload.context`: only `cloudId, moduleKey, userAccess`; no `orgId`, `agentId` or `accountId`. `installContext` = **Confluence** site ARI (same shared installation) |
+
+On every surface:
+- `context.principal` was present.
+- `GET /rest/api/3/myself` as user returned 200 with the **same accountId as the principal**: the action runs as the invoking user, which matches the CLAUDE.md permission rule.
+- Teamwork Graph (as user), Jira user search (as user) and KVS reads all worked.
+
+This fills the gap Spike C found: **Rovo actions do have user context**, so a Rovo action could also refresh a viewer's cache.
+
+**Work item assignment**
+- Off by default for a Forge (code-built) agent. Baton didn't appear in the assignee picker, and the agent's profile page (Teams app, or Studio → Browse agents) has no Surfaces section.
+- The toggle is in **Studio → Agents → the agent → ⋯ → Edit agent → Surfaces → Work item**. After turning it on, the agent appeared in PLAT-33511's assignee picker.
+- On assignment, the agent called the action **twice on its own initiative** (for the previous assignee), then once more for the user's instruction. Atlassian says agent work on work items consumes **Rovo credits** (billed to the site, not to us).
+- 7 s after the issue was reassigned to the agent, it had already dropped out of Ansh's assigned items in TWG: one more freshness data point.
+- Demo-site state: **PLAT-33511 is now assigned to the agent.**
+
+**External MCP**
+- Admin step: admin.atlassian.com → Apps → Sites → site → Connected apps → Baton → Tools → turn on the tool. This is per site and off by default.
+- `claude mcp get baton-spike` reported ✔ Connected after OAuth, which offers a site picker plus scope and tool review.
+- The client listed exactly **1 tool: "Baton probe (development) · read-only"**. The tool shows directly, with no "discover_…" wrapper (the docs say grouping *may* happen). The environment name is appended in development, and GET actions are labelled read-only.
+- The server is saved in Ansh's local Claude Code config for this project only (not in the repo).
+
+**Consequences for Baton (Phase 8)**
+- Actions must not assume a surface:
+  - Take the user from `context.principal.accountId`, never from inputs or `payload.context.accountId` (missing over MCP).
+  - Take the issue from `payload.context.jira.issueKey` when present, before trusting an LLM-supplied input.
+  - Don't assume the Jira installContext: MCP calls arrive with the Confluence one.
+- Work-item assignment is a real "Best Agents" story, but it needs a one-time admin opt-in. Document it in INSTALL.md and the Diagnostics page.
+- The external MCP demo needs the admin tool toggle on the judges' site. Add it to INSTALL.md.
+- Actions run 1–2 s live for one person, far under the ~15–20 s budget, so small queries can run live and heavier analysis reads the cache.
+- **Not tested:** `rovo:skill`, Jira Automation invoking the agent, and Claude Desktop as a client.
+
+## Phase 0 result: GO, with adjustments
+
+Teamwork Graph person queries work on live data, so there's no pivot. Every spike passed or has a proven workaround:
+
+| Spike | Result | Adjustment carried into the plan |
+|---|---|---|
+| A: TWG | ✅ | Backend only (`api.asUser()`): the bridge gets a 403 on teams and rejects `roles` filters. `Baton_` operation names. Per-type aliases to avoid FieldsConflict. Seeded demo data is invisible to TWG, so **the demo seeder must create or reassign issues**. |
+| B: freshness | ✅ Jira ≤ 4 s, Confluence ≤ 13 s | The REST fallback can stay a small "still indexing" hint, not a main path. |
+| C: as-user in consumer | ❌ → workaround proven | Gather as user in resolvers (or Rovo actions), store in KVS keyed per viewer, analyse in the consumer. No scheduled TWG precompute. |
+| D: Confluence from the Jira app | ✅ with Confluence connected | `app.compatibility` (Jira required, Confluence optional) gives one shared installation. Check access before writing; fall back to a Jira issue. Marketplace caveat: such apps can only be listed as paid. |
+| E: Forge LLM | ✅ | Haiku 5.5 for extraction, Sonnet 5.5 for synthesis. Parse content parts and string tool arguments defensively. About $0.01–0.05 per handover. |
+| F: Rovo | ✅ | Agent, work-item assignment (after the admin opt-in) and external MCP all run as the user. Surface-agnostic actions; INSTALL.md covers both opt-ins. |
+
+Other Phase 0 deviations:
+- The repo is `anshsahny/baton` (public), not `baton-forge`.
+- Extra test-user invites were deferred: the site's seeded people (e.g. Alana Grant) were enough for the spikes.
+- No unit tests yet: vitest arrives in Phase 1 with `src/core/`.
