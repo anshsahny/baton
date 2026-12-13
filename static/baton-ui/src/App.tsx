@@ -7,7 +7,7 @@ import type { AppInfo } from '../../../src/shared/defs';
 import { invoke } from './api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useForgeHistory } from './useForgeHistory';
-import { HandoffsView } from './views/Handoffs';
+import { HandoffsView } from './views/handoffs';
 import { IssuePanelView } from './views/IssuePanel';
 import { RadarView } from './views/Radar';
 import { RawContextView } from './views/RawContext';
