@@ -9,6 +9,41 @@ modules:
     - key: baton-llm
       model:
         - claude
+  # Spike F: hello Rovo agent + one GET action, also exposed as an MCP tool
+  rovo:agent:
+    - key: baton-agent
+      name: Baton (spike)
+      description: Phase 0 probe. Shows what Baton can see about a person's open work.
+      prompt: |
+        You are Baton, a test agent. When the user asks what someone is working on, or asks you to run the probe,
+        call the baton-probe action. Pass the person's name or email as the person input if they named someone;
+        leave it empty for the current user. Report what the action returned: the subject, how many assigned work
+        items the Teamwork Graph returned and up to five of them with links, plus the timing. Never invent items.
+        If the action reports an error, say so plainly.
+      conversationStarters:
+        - Run the Baton probe for me
+        - What is Alana Grant working on?
+      actions:
+        - baton-probe
+  action:
+    - key: baton-probe
+      name: Baton probe
+      function: rovo-probe
+      actionVerb: GET
+      description: |
+        Look up a person's open assigned Jira work items through the Teamwork Graph, as the signed-in user.
+        Use it when asked what someone is working on, or to run the Baton probe.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: false
+          description: Name or email of the person to look up. Leave empty for the signed-in user.
+  rovo:mcp:
+    - key: baton-mcp
+      name: Baton Context
+      tools:
+        - baton-probe
   consumer:
     - key: spike-c-consumer
       queue: spike-c
@@ -19,6 +54,8 @@ modules:
     - key: spike-c-function
       handler: consumer.handler
       timeoutSeconds: 300
+    - key: rovo-probe
+      handler: rovo.probe
 resources:
   - key: main
     path: static/hello-world/build
@@ -43,6 +80,13 @@ permissions:
     - read:space:confluence
     - write:page:confluence
 app:
+  rovo:
+    tag: baton
+    description: Plans handoffs when people leave and flags single points of failure
+    keywords:
+      - handoff
+      - bus-factor
+      - teamwork-graph
   compatibility:
     jira:
       required: true
