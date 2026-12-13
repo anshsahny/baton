@@ -20,10 +20,12 @@ forge install --demo-site
 ```
 
 Layout:
-- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks), unit-tested with vitest and free of Forge imports.
+- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks, seeding plan, diagnostics), unit-tested with vitest and free of Forge imports.
 - `src/graph/`: the only code that calls the Teamwork Graph (`client.ts`), the curated queries Baton uses and their scopes.
 - `src/jira/`, `src/confluence/`: REST helpers, always as the signed-in user.
 - `src/resolvers/`, `src/actions/`, `src/queue/`: Custom UI resolvers, Rovo actions and background jobs.
+- `src/seed/`: the demo workspace (Setup → Create demo workspace): `fixtures/phoenix.json` is the content, `demoWorkspace.ts` runs it step by step as the signed-in user.
+- `src/diagnostics/`: the Setup tab's Diagnostics checks (graph scopes and queries, demo indexing, Forge LLM, Confluence, Jira admin, Rovo).
 - `static/baton-ui/`: the Custom UI (React, Vite, Atlassian Design System).
 - `agent/`, `skills/`: the Rovo agent prompt and the handoff-planner skill.
 - `test/fixtures/`: the recorded Teamwork Graph schema and scrubbed responses (see `docs/FINDINGS.md`, Phase 1, to refresh them).

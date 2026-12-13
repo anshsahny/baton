@@ -375,3 +375,37 @@ Deployed v8.0.0 → v8.4.0 to development. The scope change made v8 a major vers
 1. On the Baton page (development), open Raw context (dev): click **Snapshot schema to logs** and **Record fixtures to logs**.
 2. `source scripts/env.sh && forge logs -e development --since 15m -n 500 > "$TMPDIR/baton-logs.txt"`
 3. `node scripts/fixtures-from-logs.mjs "$TMPDIR/baton-logs.txt"`. It writes `test/fixtures/twg-schema.json` and `test/fixtures/twg/recorded/*.json`, replacing account IDs, names, emails, the site host, cloud ID and org ID. Read the result before committing; `test/recorded.test.ts` fails on leftovers.
+
+## Phase 2: Demo workspace seeder and Diagnostics (2026-12-13)
+
+Deployed v9.0.0 → v9.4.0 to development. Six new scopes made v9 a major version; the demo-site install was upgraded with `--confirm-scopes` and is still one installation for Jira and Confluence.
+
+### What was verified on the demo site (from the UI, checked in `forge logs`)
+- **Create demo workspace, first run on a clean site: about 32 s wall clock** (28 s of server time over 8 steps). It created project PHX (4 epics; 20 stories, tasks and bugs, each under its epic; 6 blocker links; 12 status moves; 25 comments) and Confluence space PHX (8 pages under the space homepage). Some work went to 3 other active users on the site.
+- **Diagnostics after Create:** 24/32 demo items indexed 2 s after the last step, **32/32 seven seconds later**. Scopes, graph queries, LLM (Haiku, about 1 s), Confluence (can create pages in PHX) and Jira admin were all OK; Rovo is info only.
+- **Remove:** Jira project PHX → recycle bin; Confluence space PHX deleted. The space deletion runs in the background but had finished within about 90 s: the next Create could reuse the key PHX for the space.
+- **Create after Remove:** PHX was still held by the project in the recycle bin, so the seeder picked **PHX2** by itself, about 30 s again.
+- **After the graph fix below (v9.3.0):** Diagnostics all green again, with 32/32 for the PHX2 workspace.
+- **Re-running Create on the finished PHX2 workspace (v9.4.0) was a no-op:** one `demo.noop` log line (24/24 work items, 6/6 links, 25/25 comments, 8/8 pages) and no step ran.
+- **Not verified on the site:** solo mode (no other users; covered by unit tests), the remove-refused path for a space with someone else's pages, and Create when Confluence isn't connected.
+
+### Surprises
+- **Deleted items break graph queries (important).** After the PHX project was deleted, the graph still linked Ansh to its 24 work items, and every query that reached one of them failed: assigned, reported, created content and the broad work query. This would hit any real user with deleted (or no-longer-visible) items. Shape (recorded in `test/fixtures/twg/deleted-items.json`):
+  - HTTP 200; `data.<field>.edges` keeps the good edges, sets the deleted item's edge to `null` (edges are nullable in the schema), and `pageInfo` stays intact;
+  - one `NullValueInNonNullableField` error per dropped edge, `path: [field, 'edges', i, 'node']`;
+  - one loader error per missing item: `path: ['jira_issuesByIds']`, empty message, `classification: DataFetchingException`, `extensions.errorSource: UNDERLYING_SERVICE`, `errorType: ISSUE_UNAVAILABLE`, `statusCode: 404`.
+  - **Decision: a deliberate exception to "success = data AND no errors".** `edgeScopedErrors()` accepts a page only when every error is one of those two kinds and at least one edge was dropped; the dropped items are counted as `unavailable` and shown in Diagnostics. Any other error (no path, another path, a 5xx loader error, a rate limit) still fails the query.
+  - Deleted Confluence pages (the deleted PHX space) produced no errors: they simply stopped being returned.
+  - Deleted items keep taking page slots: assigned work items returned 10 items and 15 unavailable on its first page. How long the graph keeps these stale links is unknown; check again before the demo.
+  - Refreshing `test/fixtures/twg/recorded/` while stale links exist will record partial pages, and `test/recorded.test.ts` (which expects `ok`) will fail on them. Check the recorded fixtures before committing.
+- **Jira REST errors were being lost:** Jira sends `errorMessages: []` next to field `errors`, and the empty list hid the field errors (an error read "HTTP 400"). `restResult` now keeps both, as `field: message`.
+- **Granular Jira project scopes work** (`read:project:jira`, `write:project:jira`, `delete:project:jira`, marked Beta). The Forge MCP scope tool recommends classic `manage:jira-configuration` for apps on classic Jira scopes; the granular set was chosen so Baton can't change other Jira settings. Create (company-managed Scrum template `gh-simplified-scrum-classic`) and delete both worked as the user.
+- **Confluence:** `POST /wiki/api/v2/spaces` worked on the demo site; the new space's `homepageId` came back on create. Deleting a space needs the v1 API, which skips the trash, so Remove only deletes a space that holds nothing but Baton's pages and the homepage.
+- **A project in the Jira recycle bin keeps its key** (and isn't returned by `GET /project/{key}`), so the seeder moves on to PHX2, PHX3… on a key conflict.
+- Bulk create put every story under its epic with the `parent` field on a company-managed project; createmeta listed `parent`, `priority`, `duedate` and `labels` for each type.
+- **Not in the docs we could find:** the admin steps for connecting an installed app to its optional Confluence app. Diagnostics says what is needed without naming menus; check the real flow on a fresh site in Phase 10.
+
+### Design notes
+- Resolvers have a 25 s limit and consumers can't act as the user (Spike C), so the UI runs one seeding step per call. State lives in KVS (`demo:workspace`), and a 60 s `FAIL_IF_EXISTS` lock (`demo:lock`) stops double clicks.
+- Every step is idempotent: the project and space are saved right after creation, and work items and pages created by a call that died before saving are found again (by summary in the Baton-created project, by title in the Baton-created space).
+- Only the person who created the workspace can continue or remove it.
