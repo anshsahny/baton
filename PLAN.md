@@ -21,7 +21,7 @@ Tagline: **"Context shouldn't leave when people do."**
 | Installation link + full instructions for judges | Production deploy, Distribution → Sharing, `docs/INSTALL.md` | 10 |
 | Works consistently, as shown in video | Demo-workspace seeder + solo mode + Diagnostics page; fresh-install tests | 2, 9 |
 | Video < 5 min, public YouTube, shows bonus specifics, no copyrighted music | Scripted 3:30–4:00 video | 11 |
-| Category + bonus write-ups | Category: **Software Teams** (default; revisit after Phase 0). Bonus write-ups ×4 | 11 |
+| Category + bonus write-ups | Category: **Software Teams** (confirmed by Ansh after Phase 0, 2026-12-13). Bonus write-ups ×4 | 11 |
 | Explanation of tech requirement | Devpost text section | 11 |
 | Original work, English | Yes | — |
 
@@ -49,7 +49,7 @@ Tagline: **"Context shouldn't leave when people do."**
 - Useful curated queries: `atlassianUserWorkItems` (roles, since), `atlassianUserAssignedJiraWorkItems`, `atlassianUserReportedJiraWorkItems`, `atlassianUserPullRequests` (roles), `atlassianUserGoalsAndProjects`, `atlassianUserInTeams`, `atlassianTeamMembers`, `atlassianUserContent` (pages/blogs/work items created/watched/mentioned), `atlassianUserLinkedExternalCalendarEvents`, `atlassianUserLinkedLoomMeetings`, `atlassianUserRecentlyViewed`, `atlassianUserWorkQuery`, `jiraWorkItemHierarchy`, `jiraWorkItemComments`, `jiraWorkItemDevelopmentArtifacts`, `jiraWorkItemGoals`, `confluencePageContributors`, `confluencePageOwners`, `confluencePageCreator`, `confluencePageLinkedConfluencePages`, `jiraSpaceWorkItems`, `atlassianTeamsBySpace`, `spacesByAtlassianTeam`. **Schema introspection is the authoritative catalog** — confirm in Phase 0.
 - TWG connector module (`graph:connector`) is **EAP-only → not used**.
 - `rovo:mcp`: one per app, name ≤ 30 chars, `tools` = action keys (≤ 50). External clients connect at `https://mcp.atlassian.com/forge/<appId>` after an admin enables tool exposure (Admin → Apps → Sites → site → Connected apps → app → tools). OAuth 2.1, tool calls limited by invoking user's permissions.
-- `rovo:agent`: key, name (≤ 30), description, icon, prompt (inline or resource file), conversationStarters, actions, skills, followUpPrompt. Assignability to work items is configured in Rovo Studio (agent → Configuration → Surfaces → Work item).
+- `rovo:agent`: key, name (≤ 30), description, icon, prompt (inline or resource file), conversationStarters, actions, skills, followUpPrompt. Assignability to work items is configured in Rovo Studio (Studio → Agents → agent → ⋯ → **Edit agent** → Surfaces → Work item; off by default for Forge agents, verified in Phase 0 Spike F).
 - `rovo:skill`: `source.dir` → folder with `SKILL.md` (frontmatter `name` = folder name, `allowed-tools` lists every dependency action); `dependencies.tools` = action keys.
 - From **Jan 5, 2027**, apps with `rovo:mcp`/`rovo:skill` must define `app.rovo` metadata → **add it now** (looks thorough, future-proof).
 - Forge LLMs: `llm` module with `model: [claude]`; `chat()` from `@forge/llm`; adding it is a major version. Billed to developer, no free credits. Use `claude-haiku-5-5` for cheap extraction passes, `claude-sonnet-5-5` for the narrative summary. Opus/Sonnet 5.x models don't accept `temperature`/`top_p` — omit them. Keeps Runs on Atlassian eligibility.

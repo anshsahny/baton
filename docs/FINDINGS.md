@@ -339,3 +339,9 @@ Other Phase 0 deviations:
 - The repo is `anshsahny/baton` (public), not `baton-forge`.
 - Extra test-user invites were deferred: the site's seeded people (e.g. Alana Grant) were enough for the spikes.
 - No unit tests yet: vitest arrives in Phase 1 with `src/core/`.
+- The Forge MCP servers (`forge`, `ads-mcp`) are approved and show ✔ Connected in `claude mcp list` (2026-12-13).
+- Phase 0 audit (2026-12-13): no secrets, account IDs or attribution trailers in git; `.codesight/` and `.claude/skills/` ignored; working tree clean.
+- No TWG fixtures were saved to the repo in Phase 0. Phase 1 records them (scrubbed).
+- The deployed spike resolvers are debug-only (arbitrary as-user GraphQL, an unscoped KVS prefix read) and are deleted in Phase 1.
+
+**Category:** Software Teams (confirmed by Ansh, 2026-12-13).
