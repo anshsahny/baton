@@ -149,10 +149,12 @@ objects(ids: [ID!]!): [ObjectResult]!
   - `confluencePageContributors` and `confluencePageCreator` return the right user. `confluencePageOwners` returned 0.
 - **New data is in the graph almost immediately** (Spike B below).
 - → **Adjustment:** the demo can't rely on seeded Jira data. We need a small **demo-data seeder** (dev-only, run from a UI button) that creates realistic issues, assignments and pages via REST, which the graph picks up in seconds.
-- Open questions for the next probe round:
-  - Does *updating* a seeded issue pull it into the graph?
-  - Do assignments to other people (e.g. assign a fresh issue to Alana) show up under her ARI?
-  - `atlassianTeamMembers` and the pagination loop haven't been tested with real data yet; there were no Jira items to page through.
+- Follow-ups, answered during the Spike C run (app v5.0.0, all calls through the resolver):
+  - **Assigning to someone else works:** PLAT-33510 was reassigned to Alana via REST and appeared in her `atlassianUserAssignedJiraWorkItems` on the first poll (≤ 2 s).
+  - **Editing a seeded issue only half-imports it:** adding a label to MC-51 (seeded, assigned to Alana) put it in `jiraSpaceWorkItems(MC)` within 2 s, but it **never appeared under Alana's assigned items** (10 min of polling). An edit brings in the issue object and its project link, but not the existing assignee relationship. → The demo seeder should **create** issues (or reassign them), not just touch seeded ones.
+  - **`atlassianTeamMembers` works:** "Team Pulse" has 10 members (Ansh, 8 seeded people, 1 bot), no next page.
+  - `spacesByAtlassianTeam` failed `FieldsConflict` on `key`/`name` (JiraSpace vs ConfluenceSpace nullability), the same per-type alias issue as above.
+  - **The pagination loop works with real data:** Alana's created content, `first: 10`, followed `endCursor` for 13 pages, 118 items, 118 unique, `hasNextPage: false` on the last page. Each page took 380–910 ms through `invoke`.
 
 **Scopes**
 
@@ -177,3 +179,21 @@ objects(ids: [ID!]!): [ObjectResult]!
 - → The REST fallback doesn't need to be prominent for freshness. It's only needed for data the graph doesn't have (like the seeded issues).
 - The three issues are left on the site as probes. Find them with JQL `labels = baton-spike`.
 - The Confluence page half of Spike B needs the app to be able to write to Confluence, so it moves to Spike D.
+
+### Step 6: Spike C, as-user inside an async consumer (2026-12-13) ❌ → architecture adjusted
+
+Setup (app v5.0.0):
+- A resolver (called from the page, so with a user) pushed two events to a `consumer` queue (`@forge/events` 3.0.12; the 3.x major only adds TypeScript 5 support, so the 2.x docs apply): one immediate, one with `delayInSeconds: 90`.
+- The consumer function (`timeoutSeconds: 300`, accepted by lint and deploy) wrote its results to KVS (`@forge/kvs` 2.1.4, scope `storage:app`).
+
+Result:
+- Both events were delivered (2 s and 91 s after the push).
+- **`context.principal` was `undefined`** (the key exists, the value doesn't). The docs describe it as "the user who interacted with the component", but a push from a user's resolver call doesn't carry that user into the consumer.
+- **`api.asUser()` throws `Forge platform failed to process runtime HTTP request - 401 - AUTH_TYPE_UNAVAILABLE`**, for both `requestJira` and `requestTeamworkGraph`, with and without the delay.
+- Offline impersonation (`asUser(accountId)` with `allowImpersonation` scopes) wasn't tried. The TWG docs say calls always run as the current user, and it would mean extra admin-consented scopes. We don't need it (see below).
+
+**Adjustment: gather as user in resolvers, analyse in the background without a user**
+1. **Gather (as user):** the page calls resolvers (25 s limit each) that run the curated queries with `api.asUser()`. Each call returns a slice (one query × N pages). The page orchestrates the slices and shows progress. Inside a resolver a TWG call is about 100–300 ms, so one invocation can comfortably handle about 20–40 pages.
+2. **Store:** gathered context goes to KVS **keyed by the viewer's accountId** (plus the subject person), because what one user can see must never be shown to another. This is the CLAUDE.md permission rule applied to caching.
+3. **Analyse (no user needed):** a queue event triggers a consumer (up to 900 s) that reads the stored context and runs the LLM and scoring. That needs no `asUser()` call. Spike E confirms whether `@forge/llm` works inside a consumer.
+4. **No scheduled precompute of TWG data:** scheduled triggers and consumers have no user. Precompute happens when a user opens Baton (or through a Rovo action running as that user, which Spike F checks). Rovo actions read the per-viewer cache.
