@@ -1,0 +1,70 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site (first 5 nodes), scrubbed.",
+  "status": 200,
+  "requestId": "e84e2850-7978-4e63-99cd-69f88740ec1c",
+  "retryAfter": null,
+  "body": {
+    "data": {
+      "atlassianUserAssignedJiraWorkItems": {
+        "edges": [
+          {
+            "node": {
+              "__typename": "JiraWorkItem",
+              "wi_id": "ari:cloud:jira:site-1:issue/66401",
+              "wi_key": "PLAT-33511",
+              "wi_summary": "Baton spike B freshness test 2/3 (2026-12-13T00-25-33-356Z)",
+              "wi_webUrl": "https://example.atlassian.net/browse/PLAT-33511",
+              "wi_createdAt": "2026-12-13T00:25:59.602Z",
+              "wi_startedAt": null,
+              "wi_dueAt": null,
+              "wi_resolvedAt": null,
+              "wi_status": {
+                "name": "To Do"
+              },
+              "wi_assignee": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              },
+              "wi_reporter": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              }
+            }
+          },
+          {
+            "node": {
+              "__typename": "JiraWorkItem",
+              "wi_id": "ari:cloud:jira:site-1:issue/66402",
+              "wi_key": "PLAT-33512",
+              "wi_summary": "Baton spike B freshness test 3/3 (2026-12-13T00-25-33-356Z)",
+              "wi_webUrl": "https://example.atlassian.net/browse/PLAT-33512",
+              "wi_createdAt": "2026-12-13T00:26:00.512Z",
+              "wi_startedAt": null,
+              "wi_dueAt": null,
+              "wi_resolvedAt": null,
+              "wi_status": {
+                "name": "To Do"
+              },
+              "wi_assignee": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              },
+              "wi_reporter": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              }
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        }
+      }
+    },
+    "extensions": {
+      "request_id": "e84e2850-7978-4e63-99cd-69f88740ec1c",
+      "tId": "6b46e1162a4d11a25675c6f7e99268e6"
+    }
+  }
+}

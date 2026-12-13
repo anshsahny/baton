@@ -1,0 +1,62 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site (first 5 nodes), scrubbed.",
+  "status": 200,
+  "requestId": "527b331e-a451-453d-817e-d2555e0146f6",
+  "retryAfter": null,
+  "body": {
+    "data": {
+      "atlassianUserInTeams": {
+        "edges": [
+          {
+            "node": {
+              "__typename": "AtlassianTeam",
+              "tm_id": "ari:cloud:identity::team/6f836aab-40c9-437a-a729-28b7760175f2",
+              "tm_displayName": "Team Pulse",
+              "tm_profileUrl": "https://home.atlassian.com/o/org-1/people/team/6f836aab-40c9-437a-a729-28b7760175f2"
+            }
+          },
+          {
+            "node": {
+              "__typename": "AtlassianTeam",
+              "tm_id": "ari:cloud:identity::team/dc833cd4-f0e6-480c-b3a9-0b671d425546",
+              "tm_displayName": "Team Echo",
+              "tm_profileUrl": "https://home.atlassian.com/o/org-1/people/team/dc833cd4-f0e6-480c-b3a9-0b671d425546"
+            }
+          },
+          {
+            "node": {
+              "__typename": "AtlassianTeam",
+              "tm_id": "ari:cloud:identity::team/e16ce641-2d82-4e25-a87b-bdc293ff9276",
+              "tm_displayName": "Team Atlas",
+              "tm_profileUrl": "https://home.atlassian.com/o/org-1/people/team/e16ce641-2d82-4e25-a87b-bdc293ff9276"
+            }
+          },
+          {
+            "node": {
+              "__typename": "AtlassianTeam",
+              "tm_id": "ari:cloud:identity::team/142223e2-5da9-49bd-948a-373426016f1b",
+              "tm_displayName": "Team Vault",
+              "tm_profileUrl": "https://home.atlassian.com/o/org-1/people/team/142223e2-5da9-49bd-948a-373426016f1b"
+            }
+          },
+          {
+            "node": {
+              "__typename": "AtlassianTeam",
+              "tm_id": "ari:cloud:identity::team/be4cc4d6-a781-4e4a-94f9-d780e1ffabb2",
+              "tm_displayName": "Team Orbit",
+              "tm_profileUrl": "https://home.atlassian.com/o/org-1/people/team/be4cc4d6-a781-4e4a-94f9-d780e1ffabb2"
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "IAU="
+        }
+      }
+    },
+    "extensions": {
+      "request_id": "527b331e-a451-453d-817e-d2555e0146f6",
+      "tId": "6b46e1162a4d11a25675c6f7e99268e6"
+    }
+  }
+}

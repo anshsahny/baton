@@ -1,0 +1,21 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site (first 5 nodes), scrubbed.",
+  "status": 200,
+  "requestId": "c98379b3-ec88-41aa-88aa-7c6a262f815d",
+  "retryAfter": null,
+  "body": {
+    "data": {
+      "atlassianUserLinkedLoomMeetings": {
+        "edges": [],
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        }
+      }
+    },
+    "extensions": {
+      "request_id": "c98379b3-ec88-41aa-88aa-7c6a262f815d",
+      "tId": "6b46e1162a4d11a25675c6f7e99268e6"
+    }
+  }
+}

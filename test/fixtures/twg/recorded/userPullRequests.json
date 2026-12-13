@@ -1,0 +1,21 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site (first 5 nodes), scrubbed.",
+  "status": 200,
+  "requestId": "1f22cb4a-1e8d-4e63-94d4-336349666c0c",
+  "retryAfter": null,
+  "body": {
+    "data": {
+      "atlassianUserPullRequests": {
+        "edges": [],
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        }
+      }
+    },
+    "extensions": {
+      "request_id": "1f22cb4a-1e8d-4e63-94d4-336349666c0c",
+      "tId": "6b46e1162a4d11a25675c6f7e99268e6"
+    }
+  }
+}

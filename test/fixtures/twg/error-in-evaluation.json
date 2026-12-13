@@ -1,0 +1,39 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site, scrubbed: atlassianUserWorkItems with roles [UPDATED] + since P90D. HTTP 200, data null, server-side failure (not a rate limit).",
+  "status": 200,
+  "requestId": "5ed52258-0299-42b6-b478-7e665a337640",
+  "retryAfter": null,
+  "body": {
+    "errors": [
+      {
+        "message": "An operation is not implemented: In evaluation not implemented yet",
+        "locations": [],
+        "extensions": {
+          "errorSource": "UNDERLYING_SERVICE",
+          "classification": "OperationNotSupported",
+          "statusCode": 400
+        }
+      },
+      {
+        "message": "The field at path '/graphStore/cypherQueryV2' was declared as a non null type, but the code involved in retrieving data has wrongly returned a null value.  The graphql specification requires that the parent field be set to null, or if that is non nullable that it bubble up null to its parent and so on. The non-nullable type is 'GraphStoreCypherQueryV2Connection' within parent type 'GraphStore'",
+        "locations": [],
+        "path": [
+          "graphStore",
+          "cypherQueryV2"
+        ],
+        "extensions": {
+          "errorSource": "UNDERLYING_SERVICE",
+          "classification": "NullValueInNonNullableField",
+          "statusCode": 500
+        }
+      }
+    ],
+    "data": {
+      "atlassianUserWorkItems": null
+    },
+    "extensions": {
+      "request_id": "5ed52258-0299-42b6-b478-7e665a337640",
+      "tId": "61e1c9ed0b0f54220e3e13d33e5b1190"
+    }
+  }
+}

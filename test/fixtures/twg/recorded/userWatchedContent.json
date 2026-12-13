@@ -1,0 +1,46 @@
+{
+  "_note": "Recorded 2026-12-13 from the demo site (first 5 nodes), scrubbed.",
+  "status": 200,
+  "requestId": "91a06703-8d25-4635-9cb8-c1963c6e408a",
+  "retryAfter": null,
+  "body": {
+    "data": {
+      "atlassianUserContent": {
+        "edges": [
+          {
+            "node": {
+              "__typename": "ConfluencePage",
+              "pg_id": "ari:cloud:confluence:site-1:page/4194305",
+              "pg_pageId": "4194305",
+              "pg_title": "Baton spike D test page (2026-12-13T04-56-18-930Z)",
+              "pg_webUrl": "https://example.atlassian.net/wiki/spaces/EO/pages/4194305/Baton+spike+D+test+page+2026-12-13T04-56-18-930Z",
+              "pg_createdAt": "2026-12-13T04:57:42.910Z",
+              "pg_lastUpdatedAt": "2026-12-13T04:57:42.910Z",
+              "pg_status": "CURRENT",
+              "pg_author": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              },
+              "pg_lastEditor": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              },
+              "pg_owner": {
+                "id": "ari:cloud:identity::user/account-1",
+                "name": "Person 1"
+              }
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        }
+      }
+    },
+    "extensions": {
+      "request_id": "91a06703-8d25-4635-9cb8-c1963c6e408a",
+      "tId": "6b46e1162a4d11a25675c6f7e99268e6"
+    }
+  }
+}
