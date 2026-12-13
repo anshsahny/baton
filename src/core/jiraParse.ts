@@ -64,6 +64,31 @@ export function commenters(comment: unknown): Array<Person & { count: number }> 
   return [...counts.values()];
 }
 
+/** Fields for reading comments (decision sources). */
+export const COMMENT_FIELDS = ['summary', 'comment'] as const;
+
+export interface JiraComment {
+  id: string;
+  authorId?: string;
+  created?: string;
+  body: unknown;
+}
+
+/** The `comment` field (search results) or a GET comments page: the comments returned, and how many exist. */
+export function issueComments(comment: unknown): { comments: JiraComment[]; total: number } {
+  const o = obj(comment);
+  const list = Array.isArray(o?.comments) ? o.comments : [];
+  const comments: JiraComment[] = [];
+  for (const c of list) {
+    const co = obj(c);
+    const id = str(co?.id);
+    if (!co || !id) continue;
+    const authorId = jiraPerson(co.author)?.accountId;
+    comments.push({ id, body: co.body, ...(authorId ? { authorId } : {}), ...(str(co.created) ? { created: str(co.created) } : {}) });
+  }
+  return { comments, total: typeof o?.total === 'number' ? o.total : comments.length };
+}
+
 export function parseWork(issue: { id: string; key: string; fields: Obj }): JiraWork {
   const f = issue.fields;
   const type = obj(f.issuetype);
@@ -105,6 +130,9 @@ export const isIssueKey = (k: string) => /^[A-Z][A-Z0-9_]*-\d+$/.test(k);
 export const isAccountId = (id: string) => /^[A-Za-z0-9:_-]{1,128}$/.test(id);
 
 export const openWorkJql = (accountId: string) => `assignee = "${accountId}" AND statusCategory != Done ORDER BY duedate ASC, priority DESC`;
+/** Items the person changed or commented on lately. Jira has no "commented by" search; this is the nearest. */
+export const updatedByJql = (accountId: string, days = 90) => (isAccountId(accountId) ? `issue in updatedBy("${accountId}", "-${days}d") ORDER BY updated DESC` : null);
+
 export const keysJql = (keys: readonly string[]) => `key in (${keys.filter(isIssueKey).join(', ')})`;
 export const childrenJql = (epicKeys: readonly string[]) => `parent in (${epicKeys.filter(isIssueKey).join(', ')}) AND statusCategory != Done`;
 

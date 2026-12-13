@@ -4,13 +4,14 @@ import type { ContextItem, ContextItemType } from './types';
 
 export type HandoffReason = 'leave' | 'team-change' | 'departure' | 'other';
 export type HandoffStatus = 'gathering' | 'analysing' | 'ready' | 'failed';
-export type GatherStepId = 'graph' | 'jira' | 'knowledge' | 'people';
+export type GatherStepId = 'graph' | 'jira' | 'knowledge' | 'people' | 'documents';
 
 export const GATHER_STEPS: ReadonlyArray<{ id: GatherStepId; label: string }> = [
   { id: 'graph', label: 'Teamwork Graph: their work, pages, teams and goals' },
   { id: 'jira', label: 'Jira: open work, blockers, comments and epics' },
   { id: 'knowledge', label: 'Who else knows their pages and teams' },
   { id: 'people', label: 'Possible successors and their workload' },
+  { id: 'documents', label: 'Their comments and pages, for decisions' },
 ];
 
 export interface Person {
@@ -116,6 +117,90 @@ export interface GatheredContext {
   teams: TeamInfo[];
   candidates: Record<string, CandidateProfile>;
   sources: SourceStat[];
+  /** Text of their Jira comments and pages, for decision extraction (Phase 4). Absent in older contexts. */
+  documents?: SourceDoc[];
+}
+
+/** One piece of text the person wrote, read as the viewer. The LLM sees exactly `text`, and quotes are checked against it. */
+export interface SourceDoc {
+  /** `comment:<Jira comment id>` or `page:<Confluence page id>`. */
+  id: string;
+  kind: 'comment' | 'page';
+  /** Page title, or the work item's summary for a comment. */
+  title: string;
+  /** Work item key, for comments. */
+  key?: string;
+  url?: string;
+  /** The pack item this belongs to (page items), when known. */
+  itemId?: string;
+  authorId?: string;
+  ownerId?: string;
+  createdAt?: string;
+  text: string;
+  truncated?: boolean;
+}
+
+/** A decision whose quote was found word for word in something the person wrote. */
+export interface Decision {
+  id: string;
+  /** The model's one-line paraphrase; the quote is the evidence. */
+  decision: string;
+  rationale?: string;
+  /** The source's own words (whitespace normalised), never the model's copy. */
+  quote: string;
+  sourceId: string;
+  sourceKind: SourceDoc['kind'];
+  sourceTitle: string;
+  key?: string;
+  url?: string;
+  itemId?: string;
+  createdAt?: string;
+}
+
+export interface SummaryRef {
+  kind: 'item' | 'risk' | 'decision';
+  id: string;
+  label: string;
+}
+
+export interface SummaryLine {
+  text: string;
+  refs: SummaryRef[];
+}
+
+export type AiPartStatus = 'pending' | 'ok' | 'failed' | 'skipped';
+
+export interface AiCallStat {
+  task: 'decisions' | 'summary';
+  model: string;
+  ms: number;
+  ok: boolean;
+  inputTokens?: number;
+  outputTokens?: number;
+  usd?: number;
+  /** Why the model stopped (`tool_use`, `max_tokens`…). */
+  finish?: string;
+  error?: string;
+}
+
+/** The LLM part of a pack. Everything in it passed verification; the rest of the pack never depends on it. */
+export interface PackAi {
+  status: 'pending' | 'ready' | 'partial' | 'unavailable';
+  startedAt: string;
+  finishedAt?: string;
+  decisionsStatus: AiPartStatus;
+  decisions: Decision[];
+  /** Documents read for decisions, and proposals the verifier dropped. */
+  documents: number;
+  rejected: number;
+  summaryStatus: AiPartStatus;
+  summary?: { overview: SummaryLine[]; risks: SummaryLine[] };
+  /** Why something is missing, in plain words. */
+  note?: string;
+  calls: AiCallStat[];
+  inputTokens: number;
+  outputTokens: number;
+  usd?: number;
 }
 
 export type SectionId = 'openWork' | 'inFlightCode' | 'knowledge' | 'commitments';
@@ -183,6 +268,8 @@ export interface Pack {
   /** Sections that may be incomplete, with the sources that failed for each. Never claim "none" for these. */
   gaps: Partial<Record<SectionId, string[]>>;
   sources: SourceStat[];
+  /** Absent in packs built before Phase 4. */
+  ai?: PackAi;
 }
 
 /** `ari:cloud:identity::user/<accountId>` → `<accountId>`; plain account ids pass through. */
@@ -229,6 +316,8 @@ export interface HandoffSummary {
   /** Sections a failed source may have left incomplete. */
   incompleteSections: number;
   solo: boolean;
+  /** Audit of the LLM part: what it found and what it cost. */
+  ai?: { status: PackAi['status']; decisions: number; rejected: number; inputTokens: number; outputTokens: number; usd?: number };
 }
 
 /** Attribute names match the manifest's `handoff` entity. Empty strings can't be stored: omit them. */
@@ -280,12 +369,27 @@ export function packSummary(pack: Pack): HandoffSummary {
     fromJiraOnly: pack.sections.openWork.filter((i) => i.origin === 'jira').length,
     incompleteSections: Object.keys(pack.gaps).length,
     solo: pack.solo,
+    ...(pack.ai
+      ? { ai: { status: pack.ai.status, decisions: pack.ai.decisions.length, rejected: pack.ai.rejected, inputTokens: pack.ai.inputTokens, outputTokens: pack.ai.outputTokens, ...(pack.ai.usd !== undefined ? { usd: pack.ai.usd } : {}) } }
+      : {}),
   };
 }
 
 /** Packs stored by earlier builds lack fields added since; fill them so readers never crash (Phase 3: `gaps`). */
-export function upgradePack(pack: Pack): Pack {
-  return { ...pack, gaps: pack.gaps ?? {} };
+export function upgradePack(pack: Pack, now = new Date()): Pack {
+  const up = { ...pack, gaps: pack.gaps ?? {} };
+  // The consumer died mid-way (timeout): say so instead of spinning forever.
+  if (up.ai?.status === 'pending' && now.getTime() - Date.parse(up.ai.startedAt) > AI_STALE_MS) {
+    up.ai = { ...up.ai, status: 'unavailable', decisionsStatus: up.ai.decisionsStatus === 'pending' ? 'failed' : up.ai.decisionsStatus, summaryStatus: up.ai.summaryStatus === 'pending' ? 'failed' : up.ai.summaryStatus, note: "The AI step didn't finish. Rebuild the pack to try again." };
+  }
+  return up;
+}
+
+/** Longer than the consumer's 300 s timeout. */
+export const AI_STALE_MS = 6 * 60 * 1000;
+
+export function pendingAi(now: Date): PackAi {
+  return { status: 'pending', startedAt: now.toISOString(), decisionsStatus: 'pending', decisions: [], documents: 0, rejected: 0, summaryStatus: 'pending', calls: [], inputTokens: 0, outputTokens: 0 };
 }
 
 /** Splits text into pieces of at most `size` characters (KVS values are capped at 240 KiB). */

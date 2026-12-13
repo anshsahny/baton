@@ -6,16 +6,19 @@
 // - Jira REST for open work, blockers, comments and epics: it's authoritative for status, and fills in
 //   items the graph hasn't indexed yet (labelled in the pack).
 // - Confluence page versions when the graph can't say who edited a page.
+// - Jira comments and Confluence page bodies for decisions: the text the LLM reads and quotes are checked against.
 
 import { ariResourceId } from '../core/seedPlan';
-import { accountIdOf, type CandidateProfile, type GatheredContext, type GatherStepId, type JiraWork, type Person, type SourceStat, type TeamInfo } from '../core/handoff';
-import { attachLinkAssignees, childrenJql, isAccountId, isIssueKey, keysJql, openWorkJql, parsePeer, parseWork, PEER_FIELDS, WORK_FIELDS } from '../core/jiraParse';
+import { accountIdOf, type CandidateProfile, type GatheredContext, type GatherStepId, type JiraWork, type Person, type SourceDoc, type SourceStat, type TeamInfo } from '../core/handoff';
+import { attachLinkAssignees, childrenJql, COMMENT_FIELDS, isAccountId, isIssueKey, issueComments, keysJql, openWorkJql, parsePeer, parseWork, PEER_FIELDS, updatedByJql, WORK_FIELDS } from '../core/jiraParse';
 import { normaliseAll, normaliseNode, type RawNode } from '../core/normalise';
+import { mapLimit } from '../core/concurrency';
 import { candidatePool, classifyItems } from '../core/pack';
+import { adfToText, clip, MIN_QUOTE_CHARS, storageToText } from '../core/text';
 import { runCuratedQuery } from '../graph/client';
 import { ITEM_QUERIES, PERSON_QUERIES, userAri } from '../graph/queries';
-import { pageVersions } from '../confluence/rest';
-import { approximateCount, bulkUsers, searchIssues } from '../jira/rest';
+import { getPage, pageVersions } from '../confluence/rest';
+import { approximateCount, bulkUsers, getComments, searchIssues } from '../jira/rest';
 
 // Up to 8 pages (200 slots): deleted items keep occupying slots (Phase 2), and on the demo site the
 // broad work query filled 4 pages with 53 deleted items out of 100 (Phase 3).
@@ -24,6 +27,12 @@ const PACK_QUERY_IDS = new Set(['userAssignedWorkItems', 'userCreatedContent', '
 const MAX_PAGES_FOR_CONTRIBUTORS = 25;
 const MAX_TEAMS = 10;
 const MAX_CANDIDATES = 15;
+// Decision sources (Phase 4): their own words only, capped so a pack costs cents of LLM time.
+const MAX_COMMENT_SCOPE = 150;
+const MAX_COMMENT_CHARS = 4_000;
+const MAX_TEXT_PAGES = 15;
+const MAX_PAGE_CHARS = 15_000;
+const MAX_DOCUMENT_CHARS = 150_000;
 
 export function emptyContext(subject: Person, viewer: string): GatheredContext {
   return { version: 1, subject, viewer, items: [], jira: {}, jiraOpenWorkKnown: false, epicPeers: {}, epicOwners: {}, pageContributors: {}, teams: [], candidates: {}, sources: [] };
@@ -43,6 +52,8 @@ export async function runGatherStep(step: GatherStepId, ctx: GatheredContext, no
       return gatherKnowledge(ctx, now);
     case 'people':
       return gatherPeople(ctx, now);
+    case 'documents':
+      return gatherDocuments(ctx, now);
   }
 }
 
@@ -114,20 +125,6 @@ async function gatherJira(ctx: GatheredContext): Promise<StepOutcome> {
     { id: 'jiraEpicChildren', label: 'Other items in their epics (Jira)', origin: 'jira', ok: children.ok, count: children.issues.length, ...(children.ok ? {} : { error: (children as { error?: string }).error }) },
   ]);
   return { summary: `${work.length} open items (${jiraOnly} not in Teamwork Graph yet), ${children.issues.length} items in their epics, ${linked.size} epics and linked items` };
-}
-
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await fn(items[i]);
-      }
-    }),
-  );
-  return out;
 }
 
 function people(nodes: RawNode[], queryId: string): Person[] {
@@ -214,4 +211,124 @@ async function gatherPeople(ctx: GatheredContext, now: Date): Promise<StepOutcom
     { id: 'candidates', label: 'Possible successors and workload (Jira)', origin: 'jira', ok: users.ok, count: pool.length, ms: Date.now() - started, ...(users.ok ? {} : { error: `${users.status}: ${users.error}` }) },
   ]);
   return { summary: `${pool.length} possible successors looked up${excluded ? ` (${excluded} inactive or not people)` : ''}; workload known for ${counts.filter((c) => c !== null).length}` };
+}
+
+/**
+ * Their own Jira comments and pages, as plain text, for decision extraction in the consumer.
+ * Comments: on their work, the items linked to it, and everything in their epics (done items too:
+ * decisions outlive the work), plus anything else they updated in the last 90 days.
+ */
+async function gatherDocuments(ctx: GatheredContext, now: Date): Promise<StepOutcome> {
+  const started = Date.now();
+  const subject = ctx.subject.accountId;
+  const updatedJql = updatedByJql(subject);
+  if (!updatedJql) throw new Error('Unexpected account id format.');
+
+  const scopeKeys = [...new Set([...Object.keys(ctx.jira), ...Object.values(ctx.epicPeers).flat().map((p) => p.key)])].filter(isIssueKey).slice(0, MAX_COMMENT_SCOPE);
+  const epics = Object.keys(ctx.epicOwners).filter(isIssueKey).slice(0, 50);
+  const clauses = [scopeKeys.length ? keysJql(scopeKeys) : '', epics.length ? `parent in (${epics.join(', ')})` : ''].filter(Boolean);
+  const none: Awaited<ReturnType<typeof searchAll>> = { ok: true, issues: [] };
+  const [around, updated] = await Promise.all([
+    clauses.length ? searchAll(`(${clauses.join(' OR ')}) ORDER BY updated DESC`, COMMENT_FIELDS, 150) : Promise.resolve(none),
+    searchAll(updatedJql, COMMENT_FIELDS, 50),
+  ]);
+  console.log(JSON.stringify({ event: 'handoff.updatedBy', ok: updated.ok, count: updated.issues.length, ...(updated.error ? { error: updated.error.slice(0, 200) } : {}) }));
+  const issues = new Map(around.issues.map((i) => [i.key, i]));
+  for (const i of updated.ok ? updated.issues : []) if (!issues.has(i.key)) issues.set(i.key, i);
+
+  // Search results can hold only some comments of a busy item; read the newest 100 for up to 10 of those.
+  const comments = new Map([...issues.values()].map((i) => [i.key, issueComments(i.fields.comment)]));
+  const partial = [...comments.entries()].filter(([, c]) => c.total > c.comments.length).slice(0, 10);
+  await mapLimit(partial, 5, async ([key]) => {
+    const r = await getComments(key);
+    if (r.ok) comments.set(key, issueComments(r.data));
+  });
+
+  const commentDocs: SourceDoc[] = [];
+  for (const [key, { comments: list }] of comments) {
+    const summary = issues.get(key)?.fields.summary;
+    for (const c of list) {
+      if (c.authorId !== subject) continue;
+      const { text, truncated } = clip(adfToText(c.body), MAX_COMMENT_CHARS);
+      if (text.length < MIN_QUOTE_CHARS) continue;
+      commentDocs.push({
+        id: `comment:${c.id}`,
+        kind: 'comment',
+        title: typeof summary === 'string' ? summary : key,
+        key,
+        authorId: subject,
+        ...(c.created ? { createdAt: c.created } : {}),
+        text,
+        ...(truncated ? { truncated } : {}),
+      });
+    }
+  }
+  commentDocs.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+
+  const pages = classifyItems(ctx, now).knowledge.filter((i) => i.type === 'page').slice(0, MAX_TEXT_PAGES);
+  let pageFailures = 0;
+  let notTheirs = 0;
+  const pageDocs = (
+    await mapLimit(pages, 5, async (item): Promise<SourceDoc | null> => {
+      const pageId = ariResourceId(item.id);
+      if (!pageId || !/^\d+$/.test(pageId)) return null;
+      const r = await getPage(pageId);
+      if (!r.ok) {
+        pageFailures++;
+        return null;
+      }
+      // Only text they wrote: pages they created or own.
+      if (r.data.authorId !== subject && r.data.ownerId !== subject) {
+        notTheirs++;
+        return null;
+      }
+      const { text, truncated } = clip(storageToText(r.data.body?.storage?.value ?? ''), MAX_PAGE_CHARS);
+      if (text.length < MIN_QUOTE_CHARS) return null;
+      return {
+        id: `page:${pageId}`,
+        kind: 'page',
+        title: r.data.title || item.title,
+        ...(item.url ? { url: item.url } : {}),
+        itemId: item.id,
+        ...(r.data.authorId ? { authorId: r.data.authorId } : {}),
+        ...(r.data.ownerId ? { ownerId: r.data.ownerId } : {}),
+        ...(r.data.createdAt ? { createdAt: r.data.createdAt } : {}),
+        text,
+        ...(truncated ? { truncated } : {}),
+      };
+    })
+  ).filter((d): d is SourceDoc => d !== null);
+
+  // Comments first (short, and where decisions usually get written down), then pages, up to the cap.
+  const documents: SourceDoc[] = [];
+  let chars = 0;
+  let left = 0;
+  for (const d of [...commentDocs, ...pageDocs]) {
+    if (chars + d.text.length > MAX_DOCUMENT_CHARS) {
+      left++;
+      continue;
+    }
+    documents.push(d);
+    chars += d.text.length;
+  }
+  ctx.documents = documents;
+
+  const nComments = documents.filter((d) => d.kind === 'comment').length;
+  const nPages = documents.length - nComments;
+  const onItems = new Set(documents.filter((d) => d.kind === 'comment').map((d) => d.key)).size;
+  setSources(ctx, (s) => s.id === 'jiraComments' || s.id === 'pageText', [
+    { id: 'jiraComments', label: 'Their comments (Jira)', origin: 'jira', ok: around.ok, count: nComments, ms: Date.now() - started, ...(around.error ? { error: around.error } : {}) },
+    {
+      id: 'pageText',
+      label: 'Text of their pages (Confluence)',
+      origin: 'confluence',
+      ok: pages.length === 0 || pageFailures < pages.length,
+      count: nPages,
+      ...(pageFailures ? { error: `${pageFailures} of ${pages.length} pages couldn't be read` } : {}),
+    },
+  ]);
+  const extras = [left ? `${left} left out to stay under the limit` : '', notTheirs ? `${notTheirs} pages created by others skipped` : ''].filter(Boolean);
+  return {
+    summary: `${nComments} of their comments on ${onItems} items and ${nPages} of their pages to read for decisions (${Math.round(chars / 1000)}k characters${extras.length ? `; ${extras.join('; ')}` : ''})`,
+  };
 }

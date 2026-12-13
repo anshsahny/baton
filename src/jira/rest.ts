@@ -47,6 +47,10 @@ export const searchIssues = (jql: string, fields: string[], maxResults = 50, nex
 /** Scope: read:jira-work. Estimated count; the JQL must be bounded (e.g. by assignee). */
 export const approximateCount = (jql: string) => call<{ count: number }>(route`/rest/api/3/search/approximate-count`, { method: 'POST', body: { jql } });
 
+/** Scope: read:jira-work. The newest comments on an item (when the search result held only some of them). */
+export const getComments = (key: string, maxResults = 100) =>
+  call<{ comments: unknown[]; total: number }>(route`/rest/api/3/issue/${key}/comment?maxResults=${maxResults}&orderBy=${'-created'}`);
+
 /** Scope: read:jira-user. Up to 50 users by account id. */
 export function bulkUsers(accountIds: readonly string[]) {
   const params = new URLSearchParams({ maxResults: String(Math.min(50, accountIds.length)) });

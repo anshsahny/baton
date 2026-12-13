@@ -17,6 +17,9 @@ export interface ConfluencePageBody {
   id: string;
   title: string;
   spaceId: string;
+  authorId?: string;
+  ownerId?: string | null;
+  createdAt?: string;
   body?: { storage?: { value: string } };
   _links?: { webui?: string };
 }
