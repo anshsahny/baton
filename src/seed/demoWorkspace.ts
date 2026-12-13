@@ -5,6 +5,7 @@
 
 import { kvs } from '@forge/kvs';
 import {
+  linkRepair,
   buildIssueFields,
   chooseKey,
   issuesNeedingStatus,
@@ -205,6 +206,37 @@ async function stepLinks(s: SeedState): Promise<StepRecord> {
   return done(errors.length ? `${todo.length - errors.length} of ${todo.length} linked; ${errors.join('; ')}` : `${todo.length} linked`);
 }
 
+async function stepLinkDirection(s: SeedState): Promise<StepRecord> {
+  const todo = fixture.links.filter((l) => s.links.includes(l.id) && s.issues[l.from] && s.issues[l.to]);
+  let fixed = 0;
+  let right = 0;
+  const errors: string[] = [];
+  await inBatches(
+    todo,
+    3,
+    async (l) => {
+      const from = s.issues[l.from].key;
+      const to = s.issues[l.to].key;
+      const issue = await jira.getIssue(from, ['issuelinks']);
+      if (!issue.ok) return void errors.push(`${l.id}: ${issue.status} ${issue.error}`);
+      const plan = linkRepair(issue.data.fields.issuelinks, l.type, to);
+      for (const id of plan.deleteIds) {
+        const del = await jira.deleteIssueLink(id);
+        if (!del.ok) return void errors.push(`${l.id}: delete ${del.status} ${del.error}`);
+      }
+      if (plan.create) {
+        const r = await jira.createIssueLink(l.type, from, to);
+        if (!r.ok) return void errors.push(`${l.id}: ${r.status} ${r.error}`);
+      }
+      if (plan.deleteIds.length || plan.create) fixed++;
+      else right++;
+    },
+    () => saveState(s),
+  );
+  const summary = `${fixed} fixed, ${right} already right`;
+  return errors.length ? failed(`${summary}; ${errors.join('; ')}`) : done(summary);
+}
+
 async function stepStatuses(s: SeedState): Promise<StepRecord> {
   const todo = issuesNeedingStatus(fixture).filter((i) => !s.statuses.includes(i.id) && s.issues[i.id]);
   const errors: string[] = [];
@@ -326,6 +358,7 @@ const STEP_FNS: Record<StepId, (s: SeedState, me: string) => Promise<StepRecord>
   epics: stepEpics,
   issues: stepIssues,
   links: stepLinks,
+  linkDirection: stepLinkDirection,
   statuses: stepStatuses,
   comments: stepComments,
   space: stepSpace,

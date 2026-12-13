@@ -16,6 +16,7 @@ import {
   seedProgress,
   spaceSafeToDelete,
   STEPS,
+  linkRepair,
   type SeedFixture,
 } from '../src/core/seedPlan';
 import phoenix from '../src/seed/fixtures/phoenix.json';
@@ -206,5 +207,25 @@ describe('progress, indexing and removal', () => {
   it('only deletes a space that holds nothing but Baton pages', () => {
     expect(spaceSafeToDelete(['899', '900', '901'], state)).toEqual({ safe: true, foreign: 0 });
     expect(spaceSafeToDelete(['899', '900', '555'], state)).toEqual({ safe: false, foreign: 1 });
+  });
+});
+
+describe('linkRepair', () => {
+  const blocks = { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
+  it('leaves a link that already reads "from blocks to"', () => {
+    expect(linkRepair([{ id: '1', type: blocks, outwardIssue: { key: 'PHX-13' } }], 'Blocks', 'PHX-13')).toEqual({ deleteIds: [], create: false });
+  });
+
+  it('replaces a reversed link (recorded on the demo site: "to blocks from")', () => {
+    expect(linkRepair([{ id: '7', type: blocks, inwardIssue: { key: 'PHX-13' } }], 'Blocks', 'PHX-13')).toEqual({ deleteIds: ['7'], create: true });
+  });
+
+  it('creates a missing link and ignores other types and issues', () => {
+    const other = [
+      { id: '2', type: { name: 'Relates' }, inwardIssue: { key: 'PHX-13' } },
+      { id: '3', type: blocks, inwardIssue: { key: 'PHX-99' } },
+    ];
+    expect(linkRepair(other, 'Blocks', 'PHX-13')).toEqual({ deleteIds: [], create: true });
+    expect(linkRepair(undefined, 'Blocks', 'PHX-13')).toEqual({ deleteIds: [], create: true });
   });
 });

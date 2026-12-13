@@ -26,13 +26,16 @@ export interface SeedFixture {
   pages: Array<{ id: string; title: string; body: string }>;
 }
 
-export type StepId = 'project' | 'epics' | 'issues' | 'links' | 'statuses' | 'comments' | 'space' | 'pages';
+export type StepId = 'project' | 'epics' | 'issues' | 'links' | 'linkDirection' | 'statuses' | 'comments' | 'space' | 'pages';
 
 export const STEPS: ReadonlyArray<{ id: StepId; label: string }> = [
   { id: 'project', label: 'Create the Jira project' },
   { id: 'epics', label: 'Create epics' },
   { id: 'issues', label: 'Create stories, tasks and bugs' },
   { id: 'links', label: 'Link blockers' },
+  // Phase 3: workspaces seeded before the create-link fix have every blocker reversed. This checks
+  // each link reads "from blocks to" and replaces reversed ones; on new workspaces it changes nothing.
+  { id: 'linkDirection', label: 'Check blocker direction' },
   { id: 'statuses', label: 'Move work to its status' },
   { id: 'comments', label: 'Add comments and decisions' },
   { id: 'space', label: 'Create the Confluence space' },
@@ -262,6 +265,20 @@ export function seedProgress(state: SeedState, fixture: SeedFixture): SeedProgre
     comments: [Object.keys(state.comments).length, fixture.comments.length],
     pages: [Object.keys(state.pages).length, fixture.pages.length],
   };
+}
+
+export type LinkRepair = { deleteIds: string[]; create: boolean };
+
+/**
+ * From the `from` issue's `issuelinks`: is there a `type` link reading "from <outward> to"? Reversed
+ * links ("to <outward> from", which show on `from` as `inwardIssue: to`) are deleted and recreated.
+ */
+export function linkRepair(issuelinks: unknown, type: string, toKey: string): LinkRepair {
+  const links = Array.isArray(issuelinks) ? (issuelinks as Array<Record<string, any>>) : [];
+  const ofType = links.filter((l) => l?.type?.name === type);
+  const correct = ofType.some((l) => l?.outwardIssue?.key === toKey);
+  const reversed = ofType.filter((l) => l?.inwardIssue?.key === toKey && typeof l?.id === 'string').map((l) => l.id as string);
+  return { deleteIds: reversed, create: !correct };
 }
 
 /** The resource id at the end of an ARI: `ari:cloud:jira:<site>:issue/66400` → `66400`. */

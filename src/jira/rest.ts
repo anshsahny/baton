@@ -98,8 +98,16 @@ export const bulkCreateIssues = (issueUpdates: Array<{ fields: Record<string, un
 export const assignableUsers = (projectKey: string) => call<JiraUser[]>(route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=${50}`);
 
 /** `from` blocks `to` for a "Blocks" link. */
+/**
+ * Creates "fromKey <type.outward> toKey" (e.g. PHX-1 blocks PHX-2). The create body is the reverse of
+ * how links read back: `inwardIssue` becomes the source. Observed on the demo site (Phase 3): sending
+ * outwardIssue=from produced "to blocks from" on both issues.
+ */
 export const createIssueLink = (type: string, fromKey: string, toKey: string) =>
-  call<null>(route`/rest/api/3/issueLink`, { method: 'POST', body: { type: { name: type }, outwardIssue: { key: fromKey }, inwardIssue: { key: toKey } } });
+  call<null>(route`/rest/api/3/issueLink`, { method: 'POST', body: { type: { name: type }, inwardIssue: { key: fromKey }, outwardIssue: { key: toKey } } });
+
+/** Write: demo workspace repair only (Setup tab, explicit click). Scope: write:jira-work. */
+export const deleteIssueLink = (id: string) => call<null>(route`/rest/api/3/issueLink/${id}`, { method: 'DELETE' }, [200, 204]);
 
 export const getTransitions = (key: string) =>
   call<{ transitions: Array<{ id: string; name?: string; to?: { name?: string; statusCategory?: { key?: string } } }> }>(route`/rest/api/3/issue/${key}/transitions`);
