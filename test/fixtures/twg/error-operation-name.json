@@ -1,0 +1,14 @@
+{
+  "_note": "Shape recorded in Phase 0 (Spike A): a bad operation name returns HTTP 200 with data null.",
+  "status": 200,
+  "requestId": "req-opname",
+  "body": {
+    "errors": [
+      {
+        "message": "You must set an operation name of the shape `[company]_[operation]` with company >= 3 chars and operation >= 4 chars and max length 100",
+        "extensions": { "classification": "DataFetchingException" }
+      }
+    ],
+    "data": null
+  }
+}

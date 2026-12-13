@@ -1,0 +1,30 @@
+{
+  "_note": "Synthetic second (last) page. Replaced by a recorded, scrubbed page in Phase 1 round 2.",
+  "status": 200,
+  "requestId": "req-assigned-2",
+  "body": {
+    "data": {
+      "atlassianUserAssignedJiraWorkItems": {
+        "edges": [
+          {
+            "node": {
+              "__typename": "JiraWorkItem",
+              "wi_id": "ari:cloud:jira:site-1:issue/10003",
+              "wi_key": "PHX-3",
+              "wi_summary": "Rotate the webhook signing key",
+              "wi_webUrl": "https://example.atlassian.net/browse/PHX-3",
+              "wi_createdAt": "2026-12-03T10:00:00Z",
+              "wi_startedAt": null,
+              "wi_dueAt": null,
+              "wi_resolvedAt": null,
+              "wi_status": { "name": "To Do" },
+              "wi_assignee": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" },
+              "wi_reporter": null
+            }
+          }
+        ],
+        "pageInfo": { "hasNextPage": false, "endCursor": "cursor-2" }
+      }
+    }
+  }
+}

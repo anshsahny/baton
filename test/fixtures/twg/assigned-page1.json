@@ -1,0 +1,46 @@
+{
+  "_note": "Synthetic, shaped like a curated-query page with Baton's per-type aliases. Replaced by a recorded, scrubbed page in Phase 1 round 2.",
+  "status": 200,
+  "requestId": "req-assigned-1",
+  "body": {
+    "data": {
+      "atlassianUserAssignedJiraWorkItems": {
+        "edges": [
+          {
+            "node": {
+              "__typename": "JiraWorkItem",
+              "wi_id": "ari:cloud:jira:site-1:issue/10001",
+              "wi_key": "PHX-1",
+              "wi_summary": "Retry failed card payments",
+              "wi_webUrl": "https://example.atlassian.net/browse/PHX-1",
+              "wi_createdAt": "2026-12-01T10:00:00Z",
+              "wi_startedAt": null,
+              "wi_dueAt": "2026-12-20T00:00:00Z",
+              "wi_resolvedAt": null,
+              "wi_status": { "name": "In Progress" },
+              "wi_assignee": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" },
+              "wi_reporter": { "id": "ari:cloud:identity::user/account-2", "name": "Priya Shah" }
+            }
+          },
+          {
+            "node": {
+              "__typename": "JiraWorkItem",
+              "wi_id": "ari:cloud:jira:site-1:issue/10002",
+              "wi_key": "PHX-2",
+              "wi_summary": "Document the payout runbook",
+              "wi_webUrl": "https://example.atlassian.net/browse/PHX-2",
+              "wi_createdAt": "2026-12-02T10:00:00Z",
+              "wi_startedAt": null,
+              "wi_dueAt": null,
+              "wi_resolvedAt": null,
+              "wi_status": { "name": "To Do" },
+              "wi_assignee": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" },
+              "wi_reporter": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" }
+            }
+          }
+        ],
+        "pageInfo": { "hasNextPage": true, "endCursor": "cursor-1" }
+      }
+    }
+  }
+}

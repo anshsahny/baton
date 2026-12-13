@@ -1,0 +1,60 @@
+// The ONE module that talks to the Teamwork Graph (CLAUDE.md). Always as the user: TWG has no
+// asApp path, and the bridge is missing features (Phase 0), so the frontend never calls it.
+
+import api from '@forge/api';
+import type { RawGraphResponse } from '../core/graphResponse';
+import { paginate, type PaginateResult } from '../core/paginate';
+import { buildQueryText, operationName, queryVariables, type CuratedQuery } from './queries';
+
+export interface RunOptions {
+  pageSize?: number;
+  maxPages?: number;
+  timeBudgetMs?: number;
+}
+
+export interface QueryRun<TNode = unknown> extends PaginateResult<TNode> {
+  queryId: string;
+  operationName: string;
+}
+
+/** One raw call. The operation name lives in the query text; never pass a different one (Phase 0). */
+export async function requestGraph(query: string, variables: Record<string, unknown> = {}): Promise<RawGraphResponse> {
+  const res = await api.asUser().requestTeamworkGraph(query, variables);
+  const text = await res.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text.slice(0, 1000);
+  }
+  return { status: res.status, requestId: res.headers.get('atl-request-id'), retryAfter: res.headers.get('retry-after'), body };
+}
+
+export async function runCuratedQuery<TNode = unknown>(q: CuratedQuery, subjectId: string, opts: RunOptions = {}): Promise<QueryRun<TNode>> {
+  const text = buildQueryText(q);
+  const base = queryVariables(q, subjectId);
+  const op = operationName(q);
+  const result = await paginate<TNode>({
+    fetchPage: ({ first, after }) => requestGraph(text, { ...base, first, after }),
+    connectionField: q.field,
+    pageSize: opts.pageSize,
+    maxPages: opts.maxPages,
+    timeBudgetMs: opts.timeBudgetMs,
+    onRetry: ({ attempt, delayMs, requestId }) => console.warn(JSON.stringify({ event: 'twg.retry', op, attempt, delayMs, requestId })),
+  });
+  console.log(
+    JSON.stringify({
+      event: 'twg.query',
+      op,
+      ok: result.ok,
+      nodes: result.nodes.length,
+      pages: result.pages,
+      hasMore: result.hasMore,
+      retries: result.retries,
+      ms: result.ms,
+      requestIds: result.requestIds,
+      error: result.error && { kind: result.error.kind, message: result.error.message.slice(0, 300) },
+    }),
+  );
+  return { ...result, queryId: q.id, operationName: op };
+}

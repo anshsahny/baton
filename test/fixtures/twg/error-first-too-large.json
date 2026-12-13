@@ -1,0 +1,9 @@
+{
+  "_note": "Shape recorded in Phase 0 (Spike A): first > 25.",
+  "status": 200,
+  "requestId": "req-first",
+  "body": {
+    "errors": [{ "message": "The 'first' argument must not exceed 25", "extensions": { "classification": "DataFetchingException" } }],
+    "data": null
+  }
+}

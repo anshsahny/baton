@@ -1,0 +1,35 @@
+{
+  "_note": "Synthetic nodes for normalise tests (one per supported type plus one type without a selection).",
+  "createdContent": [
+    {
+      "__typename": "ConfluencePage",
+      "pg_id": "ari:cloud:confluence:site-1:page/2001",
+      "pg_pageId": "2001",
+      "pg_title": "Payments retry ADR",
+      "pg_webUrl": "https://example.atlassian.net/wiki/spaces/PHX/pages/2001",
+      "pg_createdAt": "2026-11-20T09:00:00Z",
+      "pg_lastUpdatedAt": "2026-12-05T09:00:00Z",
+      "pg_status": "CURRENT",
+      "pg_author": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" },
+      "pg_lastEditor": null,
+      "pg_owner": { "id": "ari:cloud:identity::user/account-1", "name": "Sam Rivera" }
+    },
+    {
+      "__typename": "JiraWorkItem",
+      "wi_id": "ari:cloud:jira:site-1:issue/10002",
+      "wi_key": "PHX-2",
+      "wi_summary": "Document the payout runbook",
+      "wi_webUrl": "https://example.atlassian.net/browse/PHX-2",
+      "wi_status": { "name": "To Do" }
+    },
+    { "__typename": "ConfluenceWhiteboard" }
+  ],
+  "teams": [
+    {
+      "__typename": "AtlassianTeam",
+      "tm_id": "ari:cloud:identity::team/team-1",
+      "tm_displayName": "Payments",
+      "tm_profileUrl": "https://example.atlassian.net/people/team/team-1"
+    }
+  ]
+}
