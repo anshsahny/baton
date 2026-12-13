@@ -1,0 +1,297 @@
+// Handoff domain types: what gathering stores, and the pack analysis produces. Pure: no Forge imports.
+
+import type { ContextItem, ContextItemType } from './types';
+
+export type HandoffReason = 'leave' | 'team-change' | 'departure' | 'other';
+export type HandoffStatus = 'gathering' | 'analysing' | 'ready' | 'failed';
+export type GatherStepId = 'graph' | 'jira' | 'knowledge' | 'people';
+
+export const GATHER_STEPS: ReadonlyArray<{ id: GatherStepId; label: string }> = [
+  { id: 'graph', label: 'Teamwork Graph: their work, pages, teams and goals' },
+  { id: 'jira', label: 'Jira: open work, blockers, comments and epics' },
+  { id: 'knowledge', label: 'Who else knows their pages and teams' },
+  { id: 'people', label: 'Possible successors and their workload' },
+];
+
+export interface Person {
+  accountId: string;
+  name: string;
+}
+
+/** Where a piece of data came from; shown so people can tell graph data from direct reads. */
+export type Origin = 'graph' | 'jira' | 'confluence';
+
+export interface SourceStat {
+  id: string;
+  label: string;
+  origin: Origin;
+  ok: boolean;
+  count: number;
+  /** Items the graph links to but couldn't load (deleted or hidden). */
+  unavailable?: number;
+  ms?: number;
+  error?: string;
+  /** This source stood in for a failed or still-indexing graph source. */
+  fallback?: boolean;
+}
+
+export type StatusCategory = 'new' | 'indeterminate' | 'done';
+
+export interface JiraLink {
+  type: string;
+  /** From the subject's item: it blocks `key`, or is blocked by `key`. */
+  direction: 'blocks' | 'blockedBy' | 'relates';
+  key: string;
+  summary?: string;
+  statusName?: string;
+  statusCategory?: StatusCategory;
+  assignee?: Person;
+}
+
+/** One Jira work item read over REST, as the user. */
+export interface JiraWork {
+  id: string;
+  key: string;
+  summary: string;
+  url?: string;
+  issueType?: string;
+  isEpic: boolean;
+  statusName: string;
+  statusCategory: StatusCategory;
+  priority?: string;
+  dueDate?: string;
+  updated?: string;
+  assignee?: Person;
+  reporter?: Person;
+  parent?: { key: string; summary?: string };
+  links: JiraLink[];
+  /** Comment authors other than nobody, with how many comments each wrote. */
+  commenters: Array<Person & { count: number }>;
+}
+
+/** Another work item in the same epic (or a child of the subject's epic). */
+export interface EpicPeer {
+  key: string;
+  summary?: string;
+  parentKey: string;
+  assignee?: Person;
+  statusCategory: StatusCategory;
+}
+
+export interface TeamInfo {
+  id: string;
+  name: string;
+  members: Person[];
+  /** Members weren't fetched (too many teams, or the query failed). */
+  membersUnknown?: boolean;
+}
+
+export interface CandidateProfile {
+  accountId: string;
+  name: string;
+  active: boolean;
+  /** 'atlassian' for people; apps and customers are never suggested. */
+  accountType?: string;
+  /** Open work items assigned to them, or null if the count failed. */
+  openWork: number | null;
+}
+
+/** Everything gathered as the viewer, stored per handoff (only its creator can read it). */
+export interface GatheredContext {
+  version: 1;
+  subject: Person;
+  viewer: string;
+  /** Normalised graph items, merged across queries. */
+  items: ContextItem[];
+  /** Subject's open Jira work, plus the epics and linked items around it, by key. */
+  jira: Record<string, JiraWork>;
+  /** The subject's open-work JQL ran; when true, `jira` is authoritative for "open". */
+  jiraOpenWorkKnown: boolean;
+  /** Epic key → its open children (all assignees). */
+  epicPeers: Record<string, EpicPeer[]>;
+  /** Epic key → its assignee. */
+  epicOwners: Record<string, Person | undefined>;
+  /** Graph item id → contributors (from the graph, or page versions as a fallback). */
+  pageContributors: Record<string, Person[]>;
+  teams: TeamInfo[];
+  candidates: Record<string, CandidateProfile>;
+  sources: SourceStat[];
+}
+
+export type SectionId = 'openWork' | 'inFlightCode' | 'knowledge' | 'commitments';
+
+export const SECTIONS: ReadonlyArray<{ id: SectionId; label: string }> = [
+  { id: 'openWork', label: 'Open work' },
+  { id: 'inFlightCode', label: 'In-flight code' },
+  { id: 'knowledge', label: 'Knowledge owned' },
+  { id: 'commitments', label: 'Commitments' },
+];
+
+export type Confidence = 'high' | 'medium' | 'low';
+
+export interface Suggestion {
+  accountId: string;
+  name: string;
+  score: number;
+  confidence: Confidence;
+  reasons: string[];
+}
+
+export interface PackItem {
+  id: string;
+  type: ContextItemType;
+  /** Display type: "Story", "Epic", "Page", "Goal". */
+  typeLabel: string;
+  title: string;
+  key?: string;
+  url?: string;
+  status?: string;
+  dueAt?: string;
+  priority?: string;
+  /** Why this is the subject's: "Assigned to Ansh". */
+  why: string;
+  origin: Origin | 'both';
+  /** Where the item came from when the graph didn't have it yet. */
+  originNote?: string;
+  /** Teams are context only; everything else needs a new owner. */
+  needsSuccessor: boolean;
+  successors: Suggestion[];
+}
+
+export type RiskKind = 'blocking-others' | 'blocked' | 'overdue' | 'due-soon' | 'due-after-leaving' | 'no-reviewer' | 'single-reviewer' | 'single-owner' | 'meeting-lead';
+export type Severity = 'high' | 'medium' | 'low';
+
+export interface Risk {
+  id: string;
+  kind: RiskKind;
+  severity: Severity;
+  title: string;
+  detail: string;
+  itemIds: string[];
+}
+
+export interface Pack {
+  version: 1;
+  subject: Person;
+  builtAt: string;
+  lastDay?: string;
+  sections: Record<SectionId, PackItem[]>;
+  risks: Risk[];
+  /** No possible successor was found anywhere (solo site, or nobody connected). */
+  solo: boolean;
+  soloHint?: string;
+  /** Sections that may be incomplete, with the sources that failed for each. Never claim "none" for these. */
+  gaps: Partial<Record<SectionId, string[]>>;
+  sources: SourceStat[];
+}
+
+/** `ari:cloud:identity::user/<accountId>` → `<accountId>`; plain account ids pass through. */
+export function accountIdOf(id: string | undefined | null): string | undefined {
+  if (!id) return undefined;
+  const m = /^ari:cloud:identity::user\/(.+)$/.exec(id);
+  return m ? m[1] : id.startsWith('ari:') ? undefined : id;
+}
+
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
+/** Graph status text when there's no Jira status category. */
+export function looksDone(status: string | undefined, resolvedAt?: string): boolean {
+  if (resolvedAt) return true;
+  return /^(done|closed|resolved|complete(d)?|merged|declined|cancell?ed|archived)$/i.test(status ?? '');
+}
+
+// ---- Handoff records (stored in the `handoff` custom entity) ----
+
+export type StepStatus = 'pending' | 'done' | 'failed';
+
+export interface GatherStepState {
+  id: GatherStepId;
+  status: StepStatus;
+  summary?: string;
+  ms?: number;
+  error?: string;
+}
+
+export interface HandoffSummary {
+  openWork: number;
+  inFlightCode: number;
+  knowledge: number;
+  commitments: number;
+  risks: number;
+  highRisks: number;
+  /** Items that need a new owner, and how many of them have a suggestion. */
+  needSuccessor: number;
+  withSuccessor: number;
+  /** Open work only Jira knew about (the graph hasn't indexed it yet). */
+  fromJiraOnly: number;
+  /** Sections a failed source may have left incomplete. */
+  incompleteSections: number;
+  solo: boolean;
+}
+
+/** Attribute names match the manifest's `handoff` entity. Empty strings can't be stored: omit them. */
+export interface HandoffRecord {
+  createdBy: string;
+  subjectId: string;
+  subjectName: string;
+  reason: HandoffReason;
+  lastDay?: string;
+  status: HandoffStatus;
+  createdAt: string;
+  updatedAt: string;
+  steps: GatherStepState[];
+  summary?: HandoffSummary;
+  error?: string;
+  jobId?: string;
+}
+
+export const REASONS: ReadonlyArray<{ id: HandoffReason; label: string }> = [
+  { id: 'leave', label: 'Going on leave' },
+  { id: 'team-change', label: 'Changing teams' },
+  { id: 'departure', label: 'Leaving the company' },
+  { id: 'other', label: 'Other' },
+];
+
+export const isReason = (r: unknown): r is HandoffReason => REASONS.some((x) => x.id === r);
+export const isIsoDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+
+export function newSteps(): GatherStepState[] {
+  return GATHER_STEPS.map((s) => ({ id: s.id, status: 'pending' }));
+}
+
+export function nextGatherStep(steps: readonly GatherStepState[]): GatherStepId | null {
+  return steps.find((s) => s.status === 'pending')?.id ?? null;
+}
+
+export function packSummary(pack: Pack): HandoffSummary {
+  const all = Object.values(pack.sections).flat();
+  const need = all.filter((i) => i.needsSuccessor);
+  return {
+    openWork: pack.sections.openWork.length,
+    inFlightCode: pack.sections.inFlightCode.length,
+    knowledge: pack.sections.knowledge.length,
+    commitments: pack.sections.commitments.length,
+    risks: pack.risks.length,
+    highRisks: pack.risks.filter((r) => r.severity === 'high').length,
+    needSuccessor: need.length,
+    withSuccessor: need.filter((i) => i.successors.length > 0).length,
+    fromJiraOnly: pack.sections.openWork.filter((i) => i.origin === 'jira').length,
+    incompleteSections: Object.keys(pack.gaps).length,
+    solo: pack.solo,
+  };
+}
+
+/** Packs stored by earlier builds lack fields added since; fill them so readers never crash (Phase 3: `gaps`). */
+export function upgradePack(pack: Pack): Pack {
+  return { ...pack, gaps: pack.gaps ?? {} };
+}
+
+/** Splits text into pieces of at most `size` characters (KVS values are capped at 240 KiB). */
+export function splitChunks(text: string, size: number): string[] {
+  if (size < 1) throw new Error('chunk size must be positive');
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i += size) out.push(text.slice(i, i + size));
+  return out.length ? out : [''];
+}
