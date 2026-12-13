@@ -1,6 +1,6 @@
 // Phase 0 spikes only (throwaway). In Phase 1 all Teamwork Graph access moves to src/graph/client.ts.
 import Resolver from '@forge/resolver';
-import api from '@forge/api';
+import api, { route } from '@forge/api';
 import { Queue } from '@forge/events';
 import { kvs, WhereConditions } from '@forge/kvs';
 
@@ -14,6 +14,37 @@ resolver.define('spikeCStart', async ({ payload }) => {
   const immediate = await spikeQueue.push({ body: { runId, n: 1, pushedAt } });
   const delayed = await spikeQueue.push({ body: { runId, n: 2, pushedAt }, delayInSeconds: 90 });
   return { jobIds: [immediate.jobId, delayed.jobId] };
+});
+
+// Spike D: Confluence REST as the user, from the Jira-installed app's backend.
+const readBody = async (res) => {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text.slice(0, 1000) };
+  }
+};
+resolver.define('confSpaces', async () => {
+  try {
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=${25}`);
+    return { status: res.status, body: await readBody(res) };
+  } catch (e) {
+    return { thrown: String(e?.message || e) };
+  }
+});
+resolver.define('confCreatePage', async ({ payload }) => {
+  const { spaceId, title, html } = payload;
+  try {
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ spaceId, status: 'current', title, body: { representation: 'storage', value: html } }),
+    });
+    return { status: res.status, body: await readBody(res) };
+  } catch (e) {
+    return { thrown: String(e?.message || e) };
+  }
 });
 
 resolver.define('spikeCResult', async ({ payload }) => {

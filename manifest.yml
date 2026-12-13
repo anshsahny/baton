@@ -35,7 +35,15 @@ permissions:
     - write:jira-work
     # Forge KVS: Spike C consumer results
     - storage:app
+    # Confluence REST: Spike D lists spaces and creates one test page (button click only)
+    - read:space:confluence
+    - write:page:confluence
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   runtime:
     name: nodejs24.x
     memoryMB: 256
