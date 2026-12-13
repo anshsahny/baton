@@ -15,6 +15,7 @@ export interface JiraUser {
 export interface JiraIssue {
   id: string;
   key: string;
+  self?: string;
   fields: Record<string, unknown>;
 }
 
@@ -61,11 +62,29 @@ export function bulkUsers(accountIds: readonly string[]) {
 /** Write: approved UI flows only. */
 export const assignIssue = (key: string, accountId: string | null) => call<null>(route`/rest/api/3/issue/${key}/assignee`, { method: 'PUT', body: { accountId } });
 
-/** Write: approved UI flows only. `body` is an Atlassian Document Format document. */
-export const addComment = (key: string, body: unknown) => call<{ id: string }>(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: { body } });
+/** Write: approved UI flows only. `body` is an Atlassian Document Format document; `properties` are comment entity properties. */
+export const addComment = (key: string, body: unknown, properties?: Array<{ key: string; value: unknown }>) =>
+  call<{ id: string; self?: string }>(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: { body, ...(properties ? { properties } : {}) } });
 
 /** Write: approved UI flows only. */
-export const createIssue = (fields: Record<string, unknown>) => call<{ id: string; key: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+export const createIssue = (fields: Record<string, unknown>) => call<{ id: string; key: string; self?: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+
+/** Write: approved UI flows only (the Handoff work item's description). Scope: write:jira-work. */
+export const editIssue = (key: string, fields: Record<string, unknown>) => call<null>(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields } }, [200, 204]);
+
+/** Scope: read:jira-work. 404 (no such property) → ok with null. */
+export async function getIssueProperty<T>(key: string, property: string): Promise<RestResult<T | null>> {
+  const r = await call<{ key: string; value: T }>(route`/rest/api/3/issue/${key}/properties/${property}`);
+  if (!r.ok) return r.status === 404 ? { ok: true, status: 404, data: null } : r;
+  return { ...r, data: r.data?.value ?? null };
+}
+
+/** Write: approved UI flows only. Issue properties are readable by anyone who can see the issue: ids only. Scope: write:jira-work. */
+export const setIssueProperty = (key: string, property: string, value: unknown) => call<null>(route`/rest/api/3/issue/${key}/properties/${property}`, { method: 'PUT', body: value }, [200, 201, 204]);
+
+/** Scope: read:jira-work. Projects the user can create work items in (first 50, by name). */
+export const creatableProjects = () =>
+  call<{ values: Array<JiraProject & { projectTypeKey?: string; archived?: boolean }> }>(route`/rest/api/3/project/search?action=${'create'}&orderBy=${'name'}&maxResults=${50}`);
 
 // ---- Demo workspace (Setup tab, explicit user action) and diagnostics ----
 

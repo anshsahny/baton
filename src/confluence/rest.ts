@@ -21,7 +21,8 @@ export interface ConfluencePageBody {
   ownerId?: string | null;
   createdAt?: string;
   body?: { storage?: { value: string } };
-  _links?: { webui?: string };
+  version?: { number?: number };
+  _links?: { webui?: string; base?: string };
 }
 
 async function call<T>(path: ReturnType<typeof route>, init?: { method?: string; body?: unknown }, okStatuses?: number[]): Promise<RestResult<T> & { rawText: string }> {
@@ -83,6 +84,17 @@ export const spaceOperations = (spaceId: string) => call<{ operations: Array<{ o
  * trash and runs as a long task. Only called after spaceSafeToDelete() and explicit confirmation.
  */
 export const deleteSpacePermanently = (key: string) => call<unknown>(route`/wiki/rest/api/space/${key}`, { method: 'DELETE' }, [200, 202, 204]);
+
+/** Write: approved UI flows only. Scope: write:page:confluence. `version` is the page's next version number. */
+export const updatePage = (args: { id: string; title: string; storageHtml: string; version: number }) =>
+  call<ConfluencePageBody>(route`/wiki/api/v2/pages/${args.id}`, {
+    method: 'PUT',
+    body: { id: args.id, status: 'current', title: args.title, body: { representation: 'storage', value: args.storageHtml }, version: { number: args.version, message: 'Updated by Baton' } },
+  });
+
+/** Scope: read:page:confluence. Pages in a space with exactly this title, with their storage body. */
+export const pagesByTitle = (spaceId: string, title: string) =>
+  call<{ results: ConfluencePageBody[] }>(route`/wiki/api/v2/spaces/${spaceId}/pages?title=${title}&body-format=${'storage'}&limit=${5}`);
 
 /** Write: approved UI flows only. */
 export const createPage = (args: { spaceId: string; title: string; storageHtml: string; parentId?: string }) =>

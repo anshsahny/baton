@@ -12,6 +12,7 @@ import { runDiagnostics } from '../diagnostics/run';
 import { isAccountId } from '../core/jiraParse';
 import { isIsoDate, isReason } from '../core/handoff';
 import { getHandoff, listHandoffs, NotFound, runNextStep as runNextHandoffStep, saveReview, startHandoff } from '../handoff/build';
+import { handoffPanel, previewHandOver, replayHandOver, retryHandOver, runHandOverStep, startHandOver } from '../handoff/execute';
 import { bulkUsers, getMyself, searchUsers } from '../jira/rest';
 import { getDemoWorkspace, removeDemoWorkspace, runNextStep } from '../seed/demoWorkspace';
 import type { Defs, QueryStat, RawContextResult } from '../shared/defs';
@@ -109,6 +110,43 @@ export const handler = makeResolver<Defs>({
   async saveReview({ payload, context }) {
     if (!context.accountId) return { error: 'No signed-in user in this context.' };
     return notFoundAsError(() => saveReview(context.accountId, String(payload?.id ?? ''), { items: payload?.items, decisions: payload?.decisions }));
+  },
+
+  // ---- Running a handoff (Phase 6): writes as the user, only after confirmation in the UI ----
+
+  async previewHandOver({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => previewHandOver(context.accountId, String(payload?.id ?? '')));
+  },
+
+  async startHandOver({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    const spaceId = payload?.spaceId === null ? null : typeof payload?.spaceId === 'string' ? payload.spaceId : undefined;
+    return notFoundAsError(() => startHandOver(context.accountId, String(payload?.id ?? ''), { projectId: payload?.projectId, spaceId }));
+  },
+
+  async handOverStep({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => runHandOverStep(context.accountId, String(payload?.id ?? '')));
+  },
+
+  async retryHandOver({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => retryHandOver(context.accountId, String(payload?.id ?? '')));
+  },
+
+  async replayHandOver({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    if (!devToolsAllowed(context)) return { error: 'Development tool.' };
+    return notFoundAsError(() => replayHandOver(context.accountId, String(payload?.id ?? '')));
+  },
+
+  async getHandoffPanel({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    // The issue comes from the platform's context for this panel, never from the page.
+    const issueKey = (context.extension as { issue?: { key?: string } } | undefined)?.issue?.key;
+    if (!issueKey) return { kind: 'none' as const };
+    return handoffPanel(context.accountId, issueKey);
   },
 
   async getRawContext({ payload, context }) {

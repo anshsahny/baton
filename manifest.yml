@@ -6,7 +6,8 @@ modules:
         function: resolver
       title: Baton
       icon: resource:baton-ui;icon.svg
-  # Phase 6: status of a Handoff work item, with a link back to the pack
+  # The status of a Handoff work item, with a link back to the pack. Only offered on work items Baton
+  # created for a handoff: they carry the `baton-handoff` issue property (src/handoff/execute.ts).
   jira:issuePanel:
     - key: baton-handoff-panel
       resource: baton-ui
@@ -14,6 +15,10 @@ modules:
         function: resolver
       title: Baton handoff
       icon: resource:baton-ui;icon.svg
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: baton-handoff
   llm:
     - key: baton-llm
       model:

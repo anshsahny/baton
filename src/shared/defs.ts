@@ -4,12 +4,16 @@
 import type { CheckStatus, DiagnosticCheck } from '../core/diagnostics';
 import type { ItemChange, DecisionChange, Review } from '../core/review';
 import type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine } from '../core/handoff';
+import type { AuditEntry, Execution, ExecutionCounts, ExecutionState, ItemAction, ItemTask } from '../core/execute';
+import type { SectionId } from '../core/handoff';
+import type { ConfluenceAccess } from '../core/rest';
 import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
 
 export type { CheckStatus, DiagnosticCheck };
 export type { ItemChange, DecisionChange, Review };
+export type { AuditEntry, Execution, ExecutionCounts, ExecutionState, ItemAction, ItemTask };
 export type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine };
 
 export interface HandoffView {
@@ -28,7 +32,80 @@ export interface HandoffView {
   pack?: Pack;
   /** The reviewer's changes from Baton's defaults (see src/core/review.ts). */
   review?: Review;
+  /** The run of the reviewed handoff, once started (Phase 6). */
+  execution?: ExecutionView;
 }
+
+export interface ExecutionView extends Execution {
+  state: ExecutionState;
+  counts: ExecutionCounts;
+  audit: AuditEntry[];
+}
+
+export interface PreviewItem {
+  itemId: string;
+  section: SectionId;
+  typeLabel: string;
+  title: string;
+  key?: string;
+  url?: string;
+  successor: Person | null;
+  /** Who owns the work item now (Jira work items only). */
+  current?: Person | null;
+  action: ItemAction;
+  note?: string;
+}
+
+export interface Place {
+  id: string;
+  key: string;
+  name: string;
+}
+
+/** Exactly what "Hand over" will change, read from Jira as it is now. */
+export interface HandOverPreview {
+  by: Person;
+  subject: Person;
+  items: PreviewItem[];
+  /** `people`: how many people the reassigned work items go to. */
+  counts: { reassign: number; already: number; changed: number; unowned: number; list: number; people: number };
+  projects: Place[];
+  defaultProjectId?: string;
+  confluence: { access: ConfluenceAccess; message?: string; spaces: Place[]; defaultSpaceId?: string };
+  trackerSummary: string;
+  pageTitle: string;
+  decisions: number;
+  risks: number;
+  /** One comment exactly as it will be posted (as text). */
+  comment?: { key: string; text: string };
+  /** Why it can't run yet. */
+  blockers: string[];
+}
+
+/** The Baton panel on a Handoff work item. */
+export type HandoffPanel =
+  | { kind: 'none' }
+  | { kind: 'missing' }
+  | { kind: 'error'; message: string }
+  | {
+      kind: 'handoff';
+      /** The viewer ran this handoff: they can open it in Baton. */
+      own: boolean;
+      id: string;
+      subject: Person;
+      by: Person;
+      reason: HandoffReason;
+      lastDay?: string;
+      status: HandoffStatus;
+      state: ExecutionState;
+      counts: ExecutionCounts;
+      page?: { title: string; url: string };
+      finishedAt?: string;
+      /** Only for the person who ran it. */
+      failed: Array<{ key?: string; title: string; error: string }>;
+      /** Items handed to the viewer. */
+      yours: Array<{ key?: string; title: string; typeLabel: string; url?: string }>;
+    };
 
 export interface AppInfo {
   environmentType: string;
@@ -142,6 +219,18 @@ export type Defs = {
   getMe: () => Person | ResolverError;
   /** Saves include/successor changes on a ready pack; returns the whole review. */
   saveReview: (args: { id: string; items?: ItemChange[]; decisions?: DecisionChange[] }) => { review: Review } | ResolverError;
+  /** What "Hand over" would change, checked against Jira now. Changes nothing. */
+  previewHandOver: (args: { id: string }) => HandOverPreview | ResolverError;
+  /** Confirms the handoff: saves the plan and starts the run. `spaceId: null` = no handover page. */
+  startHandOver: (args: { id: string; projectId: string; spaceId: string | null }) => HandoffView | ResolverError;
+  /** Runs the next part of a started handoff as the user. Call until the status isn't `handing-over`. */
+  handOverStep: (args: { id: string }) => (HandoffView & { busy?: boolean }) | ResolverError;
+  /** Runs the failed steps again. */
+  retryHandOver: (args: { id: string }) => HandoffView | ResolverError;
+  /** Development only: runs every step again from scratch, to check nothing is made twice. */
+  replayHandOver: (args: { id: string }) => HandoffView | ResolverError;
+  /** The issue panel: the handoff this work item tracks, if any. */
+  getHandoffPanel: () => HandoffPanel | ResolverError;
   /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */
   devSnapshotSchema: () => DumpResult;
   /** Dev: logs the raw first page (5 nodes) of every person query, for scrubbed test fixtures. */

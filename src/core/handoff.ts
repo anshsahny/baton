@@ -3,7 +3,11 @@
 import type { ContextItem, ContextItemType } from './types';
 
 export type HandoffReason = 'leave' | 'team-change' | 'departure' | 'other';
-export type HandoffStatus = 'gathering' | 'analysing' | 'ready' | 'failed';
+/** After `ready`: `handing-over` while the reviewed changes run, `handed-over` once every step has run (some may have failed). */
+export type HandoffStatus = 'gathering' | 'analysing' | 'ready' | 'failed' | 'handing-over' | 'handed-over';
+
+/** Statuses that have a pack to show. */
+export const hasPack = (s: HandoffStatus) => s === 'ready' || s === 'handing-over' || s === 'handed-over';
 export type GatherStepId = 'graph' | 'jira' | 'knowledge' | 'people' | 'documents';
 
 export const GATHER_STEPS: ReadonlyArray<{ id: GatherStepId; label: string }> = [
@@ -318,6 +322,8 @@ export interface HandoffSummary {
   solo: boolean;
   /** Audit of the LLM part: what it found and what it cost. */
   ai?: { status: PackAi['status']; decisions: number; rejected: number; inputTokens: number; outputTokens: number; usd?: number };
+  /** The run of the reviewed handoff (Phase 6). */
+  execution?: { state: 'running' | 'done' | 'partial'; reassigned: number; commented: number; failed: number; trackerKey?: string; finishedAt?: string };
 }
 
 /** Attribute names match the manifest's `handoff` entity. Empty strings can't be stored: omit them. */

@@ -9,6 +9,7 @@ import kvs, { Sort } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { splitChunks, type GatheredContext, type HandoffRecord, type Pack } from '../core/handoff';
+import type { AuditEntry, Execution } from '../core/execute';
 import { emptyReview, type Review } from '../core/review';
 
 const ENTITY = 'handoff';
@@ -63,6 +64,35 @@ export const putContext = (id: string, ctx: GatheredContext) => putBlob(contextK
 export const getContext = (id: string) => getBlob<GatheredContext>(contextKey(id));
 export const putPack = (id: string, pack: Pack) => putBlob(packKey(id), pack);
 export const getPack = (id: string) => getBlob<Pack>(packKey(id));
+
+/** The run of a reviewed handoff (Phase 6) and its audit log. Both can grow with the pack: blobs. */
+const execKey = (id: string) => `handoff-exec:${id}`;
+const auditKey = (id: string) => `handoff-audit:${id}`;
+export const putExecution = (id: string, exec: Execution) => putBlob(execKey(id), exec);
+export const getExecution = (id: string) => getBlob<Execution>(execKey(id));
+export const getAudit = async (id: string): Promise<AuditEntry[]> => (await getBlob<AuditEntry[]>(auditKey(id))) ?? [];
+export async function appendAudit(id: string, entries: readonly AuditEntry[]): Promise<void> {
+  if (!entries.length) return;
+  await putBlob(auditKey(id), [...(await getAudit(id)), ...entries]);
+}
+
+/**
+ * One run step at a time per handoff (two tabs, or a double click). Expires on its own, so a step that
+ * dies can't block the handoff for longer than a resolver can run.
+ */
+export async function takeRunLock(id: string): Promise<boolean> {
+  try {
+    await kvs.set(`handoff-run-lock:${id}`, { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 40, unit: 'SECONDS' } });
+    return true;
+  } catch (e) {
+    const held = await kvs.get(`handoff-run-lock:${id}`).catch(() => undefined);
+    if (held) return false;
+    // Not a held lock: a storage error. Log it and go on rather than blocking the run.
+    console.warn(JSON.stringify({ event: 'handoff.lock', id, error: String((e as Error)?.message ?? e).slice(0, 200) }));
+    return true;
+  }
+}
+export const releaseRunLock = (id: string) => kvs.delete(`handoff-run-lock:${id}`).catch(() => undefined);
 
 /** The reviewer's choices: small (only changes from the defaults), so one plain key. */
 const reviewKey = (id: string) => `handoff-review:${id}`;

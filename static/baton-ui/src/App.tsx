@@ -8,6 +8,7 @@ import { invoke } from './api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useForgeHistory } from './useForgeHistory';
 import { HandoffsView } from './views/handoffs';
+import { ConfirmHandoff } from './views/handoffs/ConfirmHandoff';
 import { IssuePanelView } from './views/IssuePanel';
 import { RadarView } from './views/Radar';
 import { RawContextView } from './views/RawContext';
@@ -28,7 +29,7 @@ interface Route {
 }
 
 const ROUTES: Route[] = [
-  { path: '/handoffs', label: 'Handoffs', render: (_info, nav) => <HandoffsView nav={nav} /> },
+  { path: '/handoffs', label: 'Handoffs', render: (info, nav) => <HandoffsView nav={nav} devTools={info.devTools} /> },
   { path: '/radar', label: 'Bus-factor radar', render: () => <RadarView /> },
   { path: '/setup', label: 'Setup', render: (info) => <SetupView info={info} /> },
   { path: '/dev/raw-context', label: 'Raw context (dev)', render: () => <RawContextView />, devOnly: true },
@@ -73,6 +74,10 @@ function GlobalPage() {
   );
 }
 
-export function App({ moduleKey }: { moduleKey: string }) {
+/** What a Baton modal is opened with (see `openConfirmHandoff`). */
+export type ModalContext = { kind: 'confirm-handoff'; id: string };
+
+export function App({ moduleKey, modal }: { moduleKey: string; modal?: ModalContext }) {
+  if (modal?.kind === 'confirm-handoff') return <ConfirmHandoff id={modal.id} />;
   return moduleKey === ISSUE_PANEL_KEY ? <IssuePanelView /> : <GlobalPage />;
 }

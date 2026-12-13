@@ -20,7 +20,16 @@ export const STATUS: Record<HandoffStatus, { appearance: 'success' | 'removed' |
   analysing: { appearance: 'inprogress', text: 'Analysing' },
   ready: { appearance: 'success', text: 'Ready to review' },
   failed: { appearance: 'removed', text: 'Failed' },
+  'handing-over': { appearance: 'inprogress', text: 'Handing over' },
+  'handed-over': { appearance: 'success', text: 'Handed over' },
 };
+
+/** `10:42 AM` today, `Dec 12, 10:42 AM` before. */
+export function formatTime(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === now.toDateString();
+  return d.toLocaleString(undefined, sameDay ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
 
 export const CONFIDENCE: Record<Confidence, string> = { high: 'Strong match', medium: 'Good match', low: 'Possible match' };
 

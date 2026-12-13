@@ -1,7 +1,8 @@
-import { showFlag } from '@forge/bridge';
+import { Modal, showFlag } from '@forge/bridge';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DecisionChange, HandoffView, ItemChange, Pack, Review } from '../../../../../src/shared/defs';
 import { invoke } from '../../api';
+import type { ModalContext } from '../../App';
 import { applyReviewChanges, emptyReview } from '../../core';
 import { errorText } from './format';
 
@@ -10,22 +11,31 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /**
  * Loads a handoff and drives it: runs the gathering steps (each a resolver call), then polls while the
  * pack is analysed and while the AI part runs (the server gives up on that after 6 minutes, so this ends).
+ * Once the handoff is confirmed it runs the hand-over steps the same way, one resolver call at a time.
+ * `reload` starts again from the server's state (after the confirmation dialog, or a retry).
  */
 export function useHandoff(id: string) {
   const [handoff, setHandoff] = useState<HandoffView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
 
   const drive = useCallback(
-    async (cancelled: () => boolean) => {
-      let cur = await invoke('getHandoff', { id });
-      for (let i = 0; i < 250 && !cancelled(); i++) {
+    async (cancelled: () => boolean, first?: HandoffView) => {
+      let cur: HandoffView | { error: string } = first ?? (await invoke('getHandoff', { id }));
+      for (let i = 0; i < 400 && !cancelled(); i++) {
         if ('error' in cur) {
           setError(cur.error);
           return;
         }
         setHandoff(cur);
+        setError(null);
         if (cur.status === 'gathering') cur = await invoke('handoffStep', { id });
-        else if (cur.status === 'analysing' || (cur.status === 'ready' && cur.pack?.ai?.status === 'pending')) {
+        else if (cur.status === 'handing-over') {
+          // `busy`: another tab (or a call that outlived its page) is running a step; let it finish.
+          if ('busy' in cur && cur.busy) await sleep(2000);
+          if (cancelled()) return;
+          cur = await invoke('handOverStep', { id });
+        } else if (cur.status === 'analysing' || (cur.status === 'ready' && cur.pack?.ai?.status === 'pending')) {
           await sleep(cur.status === 'analysing' ? 1500 : 2500);
           if (cancelled()) return;
           cur = await invoke('getHandoff', { id });
@@ -35,15 +45,55 @@ export function useHandoff(id: string) {
     [id],
   );
 
+  const pending = useRef<HandoffView | undefined>(undefined);
+
   useEffect(() => {
     let stop = false;
-    drive(() => stop).catch((e: unknown) => !stop && setError(errorText(e)));
+    const first = pending.current;
+    pending.current = undefined;
+    drive(() => stop, first).catch((e: unknown) => !stop && setError(errorText(e)));
     return () => {
       stop = true;
     };
-  }, [drive]);
+  }, [drive, round]);
 
-  return { handoff, error };
+  /** Drive again, from `next` if the caller already has the latest view. */
+  const reload = useCallback((next?: HandoffView) => {
+    pending.current = next;
+    setRound((r) => r + 1);
+  }, []);
+
+  return { handoff, error, reload };
+}
+
+/**
+ * Opens the confirmation dialog (a Forge modal showing this same app). It reports back only whether the
+ * handoff was started; the page then reloads it from the server.
+ */
+export async function openConfirmHandoff(id: string, onStarted: () => void): Promise<void> {
+  const modal = new Modal({
+    size: 'large',
+    context: { kind: 'confirm-handoff', id } satisfies ModalContext,
+    closeOnOverlayClick: false,
+    onClose: (payload: unknown) => {
+      if ((payload as { started?: boolean } | undefined)?.started) onStarted();
+    },
+  });
+  await modal.open();
+}
+
+/** Development check: every step again from scratch (nothing should be made twice). */
+export async function replayHandOver(id: string): Promise<HandoffView> {
+  const r = await invoke('replayHandOver', { id });
+  if ('error' in r) throw new Error(r.error);
+  return r;
+}
+
+/** Puts the failed steps back in the queue; the page then drives the run again. */
+export async function retryHandOver(id: string): Promise<HandoffView> {
+  const r = await invoke('retryHandOver', { id });
+  if ('error' in r) throw new Error(r.error);
+  return r;
 }
 
 export type SaveState = { status: 'idle' | 'saving' | 'saved' } | { status: 'error'; message: string };

@@ -75,10 +75,10 @@ async function open(query, text) {
 }
 
 /** Whole page, or just what's in the viewport now. */
-async function shot(name, { full = true } = {}) {
+async function shot(name, { full = true, width = WIDTH, height: viewHeight = HEIGHT } = {}) {
   await sleep(300);
   const { height, y } = await evaluate('({ height: document.documentElement.scrollHeight, y: window.scrollY })');
-  const clip = full ? { x: 0, y: 0, width: WIDTH, height: Math.max(height, HEIGHT), scale: 1 } : { x: 0, y, width: WIDTH, height: HEIGHT, scale: 1 };
+  const clip = full ? { x: 0, y: 0, width, height: Math.max(height, viewHeight), scale: 1 } : { x: 0, y, width, height: viewHeight, scale: 1 };
   const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full, clip });
   writeFileSync(new URL(`${name}.png`, OUT), Buffer.from(r.data, 'base64'));
   console.log(`saved docs/screens/${name}.png`);
@@ -135,6 +135,34 @@ try {
   await shot('14-failed', { full: false });
   await open('scenario=missing', 'This handoff isn’t available');
   await shot('15-not-found', { full: false });
+
+  // Phase 6: the confirmation (an iframe, as Forge's modal is), the run, and the issue panel.
+  const dialog = `document.querySelector('iframe[title="Baton dialog"]')?.contentDocument`;
+  const confirm = async () => {
+    await click('Hand over…');
+    await waitFor(`${dialog}?.body.innerText.includes('The comment')`);
+    await sleep(500);
+  };
+  await open('scenario=review', 'Watch out for');
+  await confirm();
+  await shot('16-confirm', { full: false });
+  await evaluate(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hand over').click()`);
+  await waitFor(hasText('Handed over, with 1 step not done'), 30000);
+  await shot('18-handed-over-partial', { full: false });
+  await open('scenario=handing-over', 'Handing over…');
+  await shot('17-handing-over', { full: false });
+  await open('scenario=handed-over', 'Activity log');
+  await evaluate("[...document.querySelectorAll('summary')].find((s) => s.textContent.startsWith('Activity log')).click()");
+  await shot('19-activity-log');
+  await open('scenario=review&theme=dark', 'Watch out for');
+  await confirm();
+  await shot('20-confirm-dark', { full: false });
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 600, deviceScaleFactor: 1, mobile: false });
+  await open('scenario=panel', 'Open in Baton');
+  await shot('21-panel-owner', { full: false, width: 420, height: 600 });
+  await open('scenario=panel-viewer', 'Handed to you');
+  await shot('22-panel-new-owner', { full: false, width: 420, height: 600 });
 } finally {
   ws.close();
   chrome.kill();

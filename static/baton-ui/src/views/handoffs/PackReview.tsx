@@ -34,9 +34,11 @@ interface Props {
   review: Review;
   save: SaveState;
   onChange: (changes: { items?: ItemChange[]; decisions?: DecisionChange[] }) => void;
+  /** Opens the confirmation dialog. */
+  onHandOver: () => void;
 }
 
-export function PackReview({ pack, review, save, onChange }: Props) {
+export function PackReview({ pack, review, save, onChange, onHandOver }: Props) {
   const name = firstName(pack.subject.name);
   const state = useMemo(() => effectiveReview(pack, review), [pack, review]);
   const risks = useMemo(() => [...pack.risks].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [pack.risks]);
@@ -85,7 +87,7 @@ export function PackReview({ pack, review, save, onChange }: Props) {
 
   return (
     <Stack space="space.400">
-      <ReviewBar totals={state.totals} save={save} hasAi={!!pack.ai && pack.ai.status !== 'pending'} />
+      <ReviewBar totals={state.totals} save={save} hasAi={!!pack.ai && pack.ai.status !== 'pending'} aiPending={pack.ai?.status === 'pending'} onHandOver={onHandOver} />
 
       <SummaryCard ai={pack.ai} name={name} reveal={reveal} />
 
@@ -249,7 +251,17 @@ function Panel({ id, title, count, open, onToggle, after, children }: { id: stri
   );
 }
 
-function ReviewBar({ totals, save, hasAi }: { totals: ReturnType<typeof effectiveReview>['totals']; save: SaveState; hasAi: boolean }) {
+interface BarProps {
+  totals: ReturnType<typeof effectiveReview>['totals'];
+  save: SaveState;
+  hasAi: boolean;
+  aiPending: boolean;
+  onHandOver: () => void;
+}
+
+function ReviewBar({ totals, save, hasAi, aiPending, onHandOver }: BarProps) {
+  // Why "Hand over" can't be pressed yet, if it can't.
+  const wait = aiPending ? 'Available once the summary and decisions are ready.' : save.status === 'saving' ? 'Saving your choices…' : totals.included === 0 ? 'Include at least one item to hand over.' : null;
   const stats: Array<{ value: string; label: string; tone?: 'warning' | 'success' }> = [
     { value: `${totals.included} of ${totals.items}`, label: 'items to hand over' },
     { value: String(totals.people), label: totals.people === 1 ? 'person taking over' : 'people taking over' },
@@ -269,15 +281,27 @@ function ReviewBar({ totals, save, hasAi }: { totals: ReturnType<typeof effectiv
             </Stack>
           ))}
         </div>
-        <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
-          <Text size="small" color="color.text.subtle">
-            Your choices save as you go. Nothing changes in Jira or Confluence until you run the handoff.
-          </Text>
-          <div aria-live="polite">
-            <Text size="small" color={save.status === 'error' ? 'color.text.danger' : 'color.text.subtlest'}>
-              {save.status === 'saving' ? 'Saving…' : save.status === 'saved' ? 'All changes saved' : save.status === 'error' ? save.message : ''}
+        <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
+          <Stack space="space.025">
+            <Text size="small" color="color.text.subtle">
+              Your choices save as you go. Nothing changes in Jira or Confluence until you hand over and confirm.
             </Text>
-          </div>
+            <div aria-live="polite">
+              <Text size="small" color={save.status === 'error' ? 'color.text.danger' : 'color.text.subtlest'}>
+                {save.status === 'saving' ? 'Saving…' : save.status === 'saved' ? 'All changes saved' : save.status === 'error' ? save.message : ''}
+              </Text>
+            </div>
+          </Stack>
+          <Inline space="space.150" alignBlock="center">
+            {wait && (
+              <Text size="small" color="color.text.subtle" id="baton-handover-wait">
+                {wait}
+              </Text>
+            )}
+            <Button appearance="primary" onClick={onHandOver} isDisabled={!!wait} aria-describedby={wait ? 'baton-handover-wait' : undefined}>
+              Hand over…
+            </Button>
+          </Inline>
         </Inline>
       </Stack>
     </Card>

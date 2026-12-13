@@ -612,3 +612,69 @@ One minor deploy to development (9.12.0). No manifest change: the new resolvers 
   - The `harness` Vite mode swaps `@forge/bridge` for a mock; the production build never includes it (checked: no harness code in `dist`).
   - `?scenario=` picks a state and `&theme=dark` switches the theme.
   - `npm --prefix static/baton-ui run screens` saves the screenshots with headless Chrome. They show only fictional people, so they're safe to publish.
+
+## Phase 6: Execution (2026-12-13)
+
+One minor deploy to development (9.14.0). No new scopes: every call is covered by `read:jira-work`, `write:jira-work`, `read:jira-user`, `read:page:confluence` and `write:page:confluence`, which Baton already had. The manifest change is a display condition on the issue panel. Still eligible for Runs on Atlassian.
+
+### What was verified
+- **Unit tests (`test/execute.test.ts`, 16 tests):**
+  - the plan from a reviewed pack;
+  - the order steps run in;
+  - retry, and the development re-run reset;
+  - counts, including an item reassigned before its comment failed;
+  - comment, Handoff work item and page content: the reference line, no empty text nodes, https links only, and escaping on the page.
+- **Locally, in the preview harness** (real planner and content builders, simulated Jira):
+  - the confirmation dialog, loaded in an iframe as Forge's modal does, in light and dark;
+  - the run with live progress;
+  - a comment that fails on the first try, then "Retry failed";
+  - the activity log;
+  - the issue panel, both as the person who ran the handoff and as a new owner.
+  - Screenshots 16–22 are in `docs/screens/`.
+- **On the demo site: not yet.** This needs Ansh to run a handoff on PHX2 data, then check:
+  - the reassignments;
+  - how the comments look in Jira;
+  - the Handoff work item and the handover page, and the link between them;
+  - the issue panel;
+  - the development re-run check.
+
+  I check `forge logs` alongside.
+
+### Design notes
+- **Writes only from the UI, after confirmation, as the user.**
+  - `previewHandOver` reads Jira as it is now and changes nothing.
+  - `startHandOver` checks the chosen project and space against the lists the user can use, saves the plan and marks the handoff "handing over".
+  - The page then calls `handOverStep` until nothing is left. Spike C showed that writes can't run in a consumer, which has no user.
+  - Each call runs what fits in about 13 s and saves after every step.
+  - A KVS lock (`handoff-run-lock:<id>`, 40 s TTL) stops two tabs running the same step; the second gets `busy` and waits.
+- **What runs, in order:**
+  1. The Handoff work item, in the chosen project.
+     - Its work type is Task, else another standard type.
+     - Its description is ADF; if Jira rejects that, it is created without one.
+     - It is tagged with the `baton-handoff` issue property, which holds ids only.
+  2. The handover page (Confluence storage format, escaped), linked from the work item.
+     - If the title is taken, ` (ref)` is added.
+     - If Confluence isn't connected, there is no page, and the work item holds everything.
+  3. Each work item, 5 per batch and 3 at a time:
+     - read the assignee;
+     - reassign;
+     - post a comment that @-mentions the new owner and covers why them, what to watch out for, what was decided (verified quotes only), and the links.
+  4. The Handoff work item is updated with the results.
+- **A re-run never makes anything twice:**
+  - The assignee is read again just before each change. Work already with its new owner gets only the comment. Work someone else has taken is left alone and logged.
+  - Comments, the Handoff work item and the page all end with `Baton handoff ref <8 hex>`. Before creating one, Baton looks for its own:
+    - comments by the same person with that line;
+    - the work item by summary and that line, among the user's issues in the project from the last 2 days;
+    - the page by title and that line.
+  - `GET` comments documents `expand` only for `renderedBody`, so a comment property can't be read back in the list. The text line is the reliable check, and the comment property is set as well.
+  - "Run every step again (development check)" (outside production only) clears the saved ids and runs everything again, so these lookups run against real Jira and Confluence.
+- **Audit:** every change is an entry with time, who, what, target, before → after, and ok/failed with the error. It is stored at `handoff-audit:<id>` and shown as the Activity log. Logs carry keys and outcomes, never names (`handoff.audit`, `handoff.run.*`).
+- **Successors are looked up again in Jira before anything runs** (as the user):
+  - Someone inactive, or someone the user can't see, makes the item "needs an owner" instead.
+  - The names written to Jira and Confluence come from Jira, not from the page.
+- **`notifyUsers=false` isn't used:** it needs admin rights. Jira notifies each new owner as usual, and the mention in the comment tells them why.
+- **Issue panel:**
+  - Shown only on work items with the `baton-handoff` property (`displayConditions.entityPropertyExists`). Jira only offers it to people who can edit the work item.
+  - The person who ran the handoff sees what failed and "Open in Baton" (`router.navigate` to the global page's `/handoffs/<id>`).
+  - Anyone else sees the outcome and the items handed to them, which the work item's description already shows.
+- **The confirmation is a Forge modal** (`Modal` from `@forge/bridge`, size large). It loads this same app with `extension.modal = { kind: 'confirm-handoff', id }` and reports back only `{ started: true }`.

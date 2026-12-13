@@ -20,15 +20,15 @@ forge install --demo-site
 ```
 
 Layout:
-- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks, seeding plan, diagnostics, handoff packs: successor scoring, risks and sections, text extraction, decision verification, summary grounding and the reviewer's choices), unit-tested with vitest and free of Forge imports.
+- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks, seeding plan, diagnostics, handoff packs: successor scoring, risks and sections, text extraction, decision verification, summary grounding, the reviewer's choices, and the hand-over plan and its comment, work item and page content), unit-tested with vitest and free of Forge imports.
 - `src/graph/`: the only code that calls the Teamwork Graph (`client.ts`), the curated queries Baton uses and their scopes.
 - `src/jira/`, `src/confluence/`: REST helpers, always as the signed-in user.
 - `src/resolvers/`, `src/actions/`, `src/queue/`: Custom UI resolvers, Rovo actions and background jobs.
 - `src/ai/`: the LLM part of a pack: decision extraction and the grounded summary (`analyse.ts`, tested with a fake LLM), prompts in `prompts/`, and the Forge LLM client.
-- `src/handoff/`: building a handoff: gathering as the signed-in user step by step, storage (the `handoff` custom entity plus KVS), and the background analysis.
+- `src/handoff/`: building a handoff (gathering as the signed-in user step by step, storage in the `handoff` custom entity plus KVS, and the background analysis) and running it (`execute.ts`): after the user confirms, it reassigns work, comments with context, creates the Handoff work item and the Confluence handover page, and records an audit log. Every step is safe to run again.
 - `src/seed/`: the demo workspace (Setup → Create demo workspace): `fixtures/phoenix.json` is the content, `demoWorkspace.ts` runs it step by step as the signed-in user.
 - `src/diagnostics/`: the Setup tab's Diagnostics checks (graph scopes and queries, demo indexing, Forge LLM, Confluence, Jira admin, Rovo).
-- `static/baton-ui/`: the Custom UI (React, Vite, Atlassian Design System). `src/views/handoffs/` holds the handoff list, the new-handoff wizard, live progress and the pack review. `harness/` is a development-only preview with a mock `@forge/bridge`: `npm --prefix static/baton-ui run harness`, then open `http://localhost:5199/?scenario=review` (scenarios are listed in `harness/bridge.ts`). `npm --prefix static/baton-ui run screens` saves screenshots of each state to `docs/screens/`.
+- `static/baton-ui/`: the Custom UI (React, Vite, Atlassian Design System). `src/views/handoffs/` holds the handoff list, the new-handoff wizard, live progress, the pack review, the confirmation dialog and the run (results, retry, activity log); `src/views/IssuePanel.tsx` is the panel on a Handoff work item. `harness/` is a development-only preview with a mock `@forge/bridge`: `npm --prefix static/baton-ui run harness`, then open `http://localhost:5199/?scenario=review` (scenarios are listed in `harness/bridge.ts`). `npm --prefix static/baton-ui run screens` saves screenshots of each state to `docs/screens/`.
 - `agent/`, `skills/`: the Rovo agent prompt and the handoff-planner skill.
 - `test/fixtures/`: the recorded Teamwork Graph schema and scrubbed responses (see `docs/FINDINGS.md`, Phase 1, to refresh them).
 

@@ -100,6 +100,12 @@ export function HandoffList({ open, startNew }: { open: (id: string) => void; st
   );
 }
 
+function runLine(e: NonNullable<HandoffView['summary']>['execution'] & object): string {
+  if (e.state === 'running') return 'handing over now';
+  const done = `${plural(e.reassigned, 'item')} reassigned${e.trackerKey ? ` (${e.trackerKey})` : ''}`;
+  return e.failed ? `${done}, ${plural(e.failed, 'step')} not done` : `${done}${e.finishedAt ? ` ${formatWhen(e.finishedAt)}` : ''}`;
+}
+
 function HandoffRow({ h, onOpen }: { h: HandoffView; onOpen: () => void }) {
   const s = h.summary;
   const items = s ? s.openWork + s.inFlightCode + s.knowledge + s.commitments : 0;
@@ -113,7 +119,7 @@ function HandoffRow({ h, onOpen }: { h: HandoffView; onOpen: () => void }) {
             <Lozenge appearance={STATUS[h.status].appearance}>{STATUS[h.status].text}</Lozenge>
           </Inline>
           <Text size="small" color="color.text.subtle">
-            {[REASON_LABEL[h.reason], h.lastDay && `last day ${formatDay(h.lastDay)}`, `started ${formatWhen(h.createdAt)}`].filter(Boolean).join(' · ')}
+            {[REASON_LABEL[h.reason], h.lastDay && `last day ${formatDay(h.lastDay)}`, s?.execution ? runLine(s.execution) : `started ${formatWhen(h.createdAt)}`].filter(Boolean).join(' · ')}
           </Text>
         </Stack>
         {s && (

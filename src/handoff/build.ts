@@ -4,19 +4,20 @@
 import { Queue } from '@forge/events';
 import { runAi } from '../ai/analyse';
 import { forgeLlm } from '../ai/forgeLlm';
-import { newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
+import { executionCounts, executionState } from '../core/execute';
+import { hasPack, newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
 import { describeLlmError } from '../core/llm';
 import { buildPack, packDigest } from '../core/pack';
 import { applyReviewChanges, effectiveReview, type Review } from '../core/review';
 import type { HandoffView } from '../shared/defs';
 import { emptyContext, runGatherStep } from './gather';
-import { getContext, getPack, getRecord, getReview, listRecords, newHandoffId, putContext, putPack, putRecord, putReview } from './store';
+import { getAudit, getContext, getExecution, getPack, getRecord, getReview, listRecords, newHandoffId, putContext, putPack, putRecord, putReview } from './store';
 
 const queue = new Queue({ key: 'baton-jobs' });
 
 export class NotFound extends Error {}
 
-function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack'], review?: Review): HandoffView {
+function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack'], review?: Review, execution?: HandoffView['execution']): HandoffView {
   return {
     id,
     subject: { accountId: rec.subjectId, name: rec.subjectName },
@@ -30,11 +31,12 @@ function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack'], review
     ...(rec.error ? { failure: rec.error } : {}),
     ...(pack ? { pack } : {}),
     ...(review ? { review } : {}),
+    ...(execution ? { execution } : {}),
   };
 }
 
 /** The record, only if `viewer` created it: everything in it was read with their permissions. */
-async function ownRecord(viewer: string, id: string): Promise<HandoffRecord> {
+export async function ownRecord(viewer: string, id: string): Promise<HandoffRecord> {
   const rec = typeof id === 'string' && id ? await getRecord(id) : undefined;
   if (!rec || rec.createdBy !== viewer) throw new NotFound('No such handoff.');
   return rec;
@@ -87,9 +89,11 @@ export async function runNextStep(viewer: string, id: string, digest = false): P
 
 export async function getHandoff(viewer: string, id: string): Promise<HandoffView> {
   const rec = await ownRecord(viewer, id);
-  if (rec.status !== 'ready') return view(id, rec);
-  const [pack, review] = await Promise.all([getPack(id), getReview(id)]);
-  return pack ? view(id, rec, upgradePack(pack), review) : view(id, rec);
+  if (!hasPack(rec.status)) return view(id, rec);
+  const ran = rec.status === 'handing-over' || rec.status === 'handed-over';
+  const [pack, review, exec, audit] = await Promise.all([getPack(id), getReview(id), ran ? getExecution(id) : undefined, ran ? getAudit(id) : []]);
+  const execution = exec ? { ...exec, state: executionState(exec), counts: executionCounts(exec), audit } : undefined;
+  return pack ? view(id, rec, upgradePack(pack), review, execution) : view(id, rec, undefined, undefined, execution);
 }
 
 /** Saves the reviewer's include/successor choices. Only the creator can review, and only a ready pack. */
