@@ -8,9 +8,10 @@ import { Box, Inline, Stack, Text } from '@atlaskit/primitives';
 import SectionMessage from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
 import Textfield from '@atlaskit/textfield';
+import { token } from '@atlaskit/tokens';
 import { router } from '@forge/bridge';
 import { useCallback, useEffect, useState } from 'react';
-import type { HandoffReason, HandoffView, Pack, Person } from '../../../../src/shared/defs';
+import type { Decision, HandoffReason, HandoffView, Pack, PackAi, Person, SummaryLine } from '../../../../src/shared/defs';
 import { invoke } from '../api';
 import { StepLozenge } from '../components/StatusLozenge';
 import type { Nav } from '../App';
@@ -186,15 +187,17 @@ function HandoffDetail({ id, onBack, onOpen }: { id: string; onBack: () => void;
 
   const drive = useCallback(async (cancelled: () => boolean) => {
     let cur = await invoke('getHandoff', { id });
-    for (let i = 0; i < 40 && !cancelled(); i++) {
+    // Gathering steps, then the pack (seconds), then the AI part (usually under a minute; the server
+    // reports it unavailable after 6 minutes, so this always ends).
+    for (let i = 0; i < 250 && !cancelled(); i++) {
       if ('error' in cur) {
         setError(cur.error);
         return;
       }
       setH(cur);
       if (cur.status === 'gathering') cur = await invoke('handoffStep', { id });
-      else if (cur.status === 'analysing') {
-        await sleep(1500);
+      else if (cur.status === 'analysing' || (cur.status === 'ready' && cur.pack?.ai?.status === 'pending')) {
+        await sleep(cur.status === 'analysing' ? 1500 : 2500);
         cur = await invoke('getHandoff', { id });
       } else return;
     }
@@ -257,7 +260,7 @@ function HandoffDetail({ id, onBack, onOpen }: { id: string; onBack: () => void;
 }
 
 function stepLabel(id: string): string {
-  return { graph: 'Teamwork Graph', jira: 'Jira', knowledge: 'Page editors and teams', people: 'Possible successors' }[id] ?? id;
+  return { graph: 'Teamwork Graph', jira: 'Jira', knowledge: 'Page editors and teams', people: 'Possible successors', documents: 'Their comments and pages' }[id] ?? id;
 }
 
 function openItem(i: { url?: string; key?: string; type: string }) {
@@ -269,6 +272,7 @@ function PackView({ pack }: { pack: Pack }) {
   const jiraOnly = pack.sections.openWork.filter((i) => i.origin === 'jira').length;
   return (
     <Stack space="space.400">
+      <AiSummary ai={pack.ai} />
       {pack.solo && (
         <SectionMessage appearance="information" title="Choose a teammate">
           <Text>{pack.soloHint}</Text>
@@ -345,6 +349,8 @@ function PackView({ pack }: { pack: Pack }) {
         </Stack>
       ))}
 
+      <Decisions ai={pack.ai} />
+
       <Stack space="space.100">
         <Heading size="xsmall">Sources</Heading>
         {pack.sources.map((src) => (
@@ -355,6 +361,130 @@ function PackView({ pack }: { pack: Pack }) {
           </Text>
         ))}
       </Stack>
+    </Stack>
+  );
+}
+
+function RefChips({ line }: { line: SummaryLine }) {
+  return (
+    <>
+      {line.refs.map((r) => (
+        <Lozenge key={`${r.kind}:${r.id}`} isBold={false} appearance={r.kind === 'risk' ? 'moved' : r.kind === 'decision' ? 'success' : 'default'}>
+          {r.label.length > 40 ? `${r.label.slice(0, 39)}…` : r.label}
+        </Lozenge>
+      ))}
+    </>
+  );
+}
+
+function SummaryLines({ lines }: { lines: SummaryLine[] }) {
+  return (
+    <Stack space="space.100">
+      {lines.map((l, n) => (
+        <Inline key={n} space="space.075" alignBlock="center" shouldWrap>
+          <Text>{l.text}</Text>
+          <RefChips line={l} />
+        </Inline>
+      ))}
+    </Stack>
+  );
+}
+
+function aiCost(ai: PackAi): string {
+  const tokens = ai.inputTokens + ai.outputTokens;
+  return `${ai.calls.length} AI call${ai.calls.length === 1 ? '' : 's'} · ${tokens.toLocaleString()} tokens${ai.usd !== undefined ? ` · about $${ai.usd < 0.01 ? '0.01' : ai.usd.toFixed(2)}` : ''}`;
+}
+
+/** The grounded summary: every line cites the pack items, risks or decisions it is about. */
+function AiSummary({ ai }: { ai?: PackAi }) {
+  if (!ai) {
+    return (
+      <SectionMessage appearance="information" title="No AI summary yet">
+        <Text>This pack was built before Baton added decisions and a summary. Rebuild it to add them.</Text>
+      </SectionMessage>
+    );
+  }
+  if (ai.status === 'pending') {
+    return (
+      <Inline space="space.100" alignBlock="center">
+        <Spinner size="small" />
+        <Text>Reading their comments and pages for decisions, then writing a summary…</Text>
+      </Inline>
+    );
+  }
+  return (
+    <Stack space="space.200">
+      {ai.note && (
+        <SectionMessage appearance={ai.status === 'unavailable' ? 'warning' : 'information'} title={ai.status === 'unavailable' ? 'AI summary unavailable' : 'Some AI results are missing'}>
+          <Text>{ai.note} Everything else in the pack is complete.</Text>
+        </SectionMessage>
+      )}
+      {ai.summary && (
+        <Box padding="space.200" style={{ border: `1px solid ${token('color.border')}`, borderRadius: 4 }}>
+          <Stack space="space.200">
+            <Heading size="small">Summary</Heading>
+            <SummaryLines lines={ai.summary.overview} />
+            {ai.summary.risks.length > 0 && (
+              <Stack space="space.100">
+                <Heading size="xsmall">Before they leave</Heading>
+                <SummaryLines lines={ai.summary.risks} />
+              </Stack>
+            )}
+            <Text size="small" color="color.text.subtlest">
+              Written by Forge LLM from this pack only; each line shows what it is about. {aiCost(ai)}
+            </Text>
+          </Stack>
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+function openSource(d: Decision) {
+  if (d.url) router.open(d.url);
+  else if (d.key) router.open({ target: 'issue', issueKey: d.key });
+}
+
+/** Decisions whose quote was found word for word in their own comments and pages. */
+function Decisions({ ai }: { ai?: PackAi }) {
+  if (!ai || ai.decisionsStatus === 'skipped') return null;
+  return (
+    <Stack space="space.150">
+      <Heading size="small">Decisions ({ai.decisions.length})</Heading>
+      {ai.status === 'pending' && <Text color="color.text.subtle">Looking for decisions…</Text>}
+      {ai.decisionsStatus === 'failed' && <Text color="color.text.subtle">Decisions couldn&apos;t be extracted this time. Rebuild the pack to try again.</Text>}
+      {ai.decisionsStatus === 'ok' && ai.decisions.length === 0 && (
+        <Text color="color.text.subtle">{ai.documents ? `No decisions found in ${ai.documents} of their comments and pages.` : 'Baton found none of their comments or pages to read.'}</Text>
+      )}
+      {ai.decisions.map((d) => (
+        <Box key={d.id} padding="space.150" backgroundColor="elevation.surface.sunken" style={{ borderRadius: 4 }}>
+          <Stack space="space.100">
+            <Text weight="medium">{d.decision}</Text>
+            {d.rationale && (
+              <Text size="small" color="color.text.subtle">
+                Why: {d.rationale}
+              </Text>
+            )}
+            <Box style={{ borderLeft: `2px solid ${token('color.border.bold')}`, paddingLeft: 8 }}>
+              <Text size="small">
+                <em>“{d.quote}”</em>
+              </Text>
+            </Box>
+            <Inline space="space.100" alignBlock="center" shouldWrap>
+              <Lozenge appearance="success">Verified quote</Lozenge>
+              <Button appearance="subtle" spacing="compact" onClick={() => openSource(d)} isDisabled={!d.url && !d.key}>
+                {d.sourceKind === 'comment' ? `Their comment on ${d.key}` : d.sourceTitle}
+              </Button>
+              {d.createdAt && <Text size="small" color="color.text.subtlest">{d.createdAt.slice(0, 10)}</Text>}
+            </Inline>
+          </Stack>
+        </Box>
+      ))}
+      {ai.rejected > 0 && (
+        <Text size="small" color="color.text.subtlest">
+          {ai.rejected} suggested decision{ai.rejected === 1 ? ' was' : 's were'} left out: the quote couldn&apos;t be found word for word in something they wrote.
+        </Text>
+      )}
     </Stack>
   );
 }
