@@ -171,14 +171,17 @@ objects(ids: [ID!]!): [ObjectResult]!
 - Installing with the `read:graph:*:confluence` scopes makes `forge install` say the app "requires scopes across multiple Atlassian apps" and to also run `forge install -p Confluence …`. Confluence data still came back with a Jira-only install. Decide in Spike D.
 - **Every scope change is a major version** (v2 → v3 → v4 today). `forge deploy --non-interactive` fails until you add `--approve MAJOR_VERSION_RULE`, then you need `forge install --upgrade`. On customer sites a major version needs admin re-consent, so **settle the final scope list in Phase 1** and don't drip scopes in later.
 
-### Step 5: Spike B, freshness (2026-12-12) ✅ Jira · ⏳ Confluence page (moved to Spike D)
+### Step 5: Spike B, freshness (2026-12-12) ✅ Jira ≤ 4 s · ✅ Confluence page ≤ 13 s (measured in the Spike D run)
 
 - Clicking the button on the probe page created **PLAT-33510, PLAT-33511 and PLAT-33512** (Task, label `baton-spike`, assigned to Ansh) via `POST /rest/api/3/issue` as user. All 201.
 - On the **first poll, 4 s after creation**, all three were already returned by `atlassianUserAssignedJiraWorkItems` (Ansh), `atlassianUserWorkItems` (Ansh, `P7D`) and `jiraSpaceWorkItems` (PLAT).
 - **Latency ≤ 4 s** (the poll interval sets the floor of what we could measure).
 - → The REST fallback doesn't need to be prominent for freshness. It's only needed for data the graph doesn't have (like the seeded issues).
 - The three issues are left on the site as probes. Find them with JQL `labels = baton-spike`.
-- The Confluence page half of Spike B needs the app to be able to write to Confluence, so it moves to Spike D.
+- **Confluence page (run during Spike D, 2026-12-13):**
+  - The test page created as Ansh (page 4194305, space EO) was **not** visible on the first poll (about 1 s after creation).
+  - On the second poll, **13 s** after creation, it was visible in all three places at once: `atlassianUserContent(roles: [CREATED], since: "P1D")`, `confluencePageCreator` (Ansh) and `confluencePageContributors` (Ansh).
+  - Latency is therefore somewhere between 1 and 13 s.
 
 ### Step 6: Spike C, as-user inside an async consumer (2026-12-13) ❌ → architecture adjusted
 
@@ -197,3 +200,36 @@ Result:
 2. **Store:** gathered context goes to KVS **keyed by the viewer's accountId** (plus the subject person), because what one user can see must never be shown to another. This is the CLAUDE.md permission rule applied to caching.
 3. **Analyse (no user needed):** a queue event triggers a consumer (up to 900 s) that reads the stored context and runs the LLM and scoring. That needs no `asUser()` call. Spike E confirms whether `@forge/llm` works inside a consumer.
 4. **No scheduled precompute of TWG data:** scheduled triggers and consumers have no user. Precompute happens when a user opens Baton (or through a Rovo action running as that user, which Spike F checks). Rovo actions read the per-viewer cache.
+
+### Step 7: Spike D, Confluence from the Jira app (2026-12-13) ✅ needs the Confluence connection
+
+**Stage 1: Jira-only install (app v6.0.0)**
+- Added `read:space:confluence` and `write:page:confluence` (found with the MCP `get-api-required-scopes` tool for `GET /wiki/api/v2/spaces` and `POST /wiki/api/v2/pages`).
+- `requestConfluence('/wiki/api/v2/spaces')` from the page and `api.asUser().requestConfluence(...)` from the resolver both returned **`403 {"message":"The app is not installed on this instance"}`**.
+- → A Jira-only installation **cannot call Confluence REST**, even with Confluence scopes granted.
+- Teamwork Graph is different: it **does** return Confluence pages to a Jira-only install (Spike A).
+
+**Stage 2: multiple-app compatibility (app v6.1.0)**
+- Added this to `manifest.yml`:
+  ```yaml
+  app:
+    compatibility:
+      jira:
+        required: true
+      confluence:
+        required: false
+  ```
+- `forge deploy` made it a **minor** version (6.0.0 → 6.1.0, no new scopes), and the existing Jira installation picked it up without an upgrade.
+- Then `forge install -p Confluence -s <site> -e development --confirm-scopes --non-interactive` reported "Install in Confluence complete", with the same scope list.
+- The already-open Jira page reached Confluence on its next 15 s check: both paths returned 200 and listed 13 spaces.
+- **Page creation as user from the Jira global page's resolver:** `POST /wiki/api/v2/pages` (`spaceId`, `status: current`, `title`, storage-format body) returned **200**, page 4194305 in space EO ("Employee Onboarding"). The page is left on the site; it's titled "Baton spike D test page …" and is safe to delete.
+
+**Install implications (for judges and the Phase 10 install link)**
+- With compatibility declared, **one installation is shared by Jira and Confluence**. KVS storage is shared, and data residency follows the required app (Jira). That's what Baton needs: one store for the cache and the audit log.
+- Admins must install into **Jira first**, then connect **Confluence**. The docs say uninstalling has to go in reverse: Confluence before Jira.
+- **Docs constraint:** an app with multiple-app compatibility can only be listed on Marketplace as a **paid** app. That doesn't matter for Codegeist (we distribute an install link), but it does if Baton is ever listed for free.
+- **Not yet verified:**
+  - How the Developer Console install link (Distribution → Sharing) handles the optional Confluence connection. Test this on a fresh site in Phase 10, as PLAN already plans.
+  - Whether Codegeist's rules say anything about listing.
+- **Design consequence:** the "create Confluence handover page" action must check access first. On 403 "not installed", show "Connect Baton to Confluence" instructions and offer the Jira fallback (handover pack as a Jira issue). It must never fail silently.
+- Reverting to single-app compatibility is only possible with no installations (`forge uninstall` from Confluence, then Jira).
