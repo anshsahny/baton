@@ -13,6 +13,25 @@ const ADF_BLOCKS = new Set([
 ]);
 
 /** Jira comment bodies (Atlassian Document Format) to text. A plain string passes through. */
+/**
+ * What a reader sees of an ADF document: its text plus where each link goes. Two documents with the
+ * same signature read the same, even if Jira added ids or attributes when it stored one of them.
+ */
+export function adfSignature(body: unknown): string {
+  const hrefs: string[] = [];
+  const walk = (node: unknown) => {
+    const n = obj(node);
+    if (!n) return;
+    if (Array.isArray(n.marks)) for (const m of n.marks) {
+      const href = obj(obj(m)?.attrs)?.href;
+      if (obj(m)?.type === 'link' && typeof href === 'string') hrefs.push(href);
+    }
+    if (Array.isArray(n.content)) for (const c of n.content) walk(c);
+  };
+  walk(body);
+  return `${adfToText(body)}\n${hrefs.join('\n')}`;
+}
+
 export function adfToText(body: unknown): string {
   if (typeof body === 'string') return tidy(body);
   const out: string[] = [];

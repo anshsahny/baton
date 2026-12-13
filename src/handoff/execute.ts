@@ -34,7 +34,7 @@ import { commentAdf, pageStorage, trackerAdf } from '../core/handoverContent';
 import { mapLimit } from '../core/concurrency';
 import { isIssueKey, jiraPerson, keysJql } from '../core/jiraParse';
 import { confluenceAccess } from '../core/rest';
-import { adfToText, storageToText } from '../core/text';
+import { adfSignature, adfToText, storageToText } from '../core/text';
 import * as conf from '../confluence/rest';
 import * as jira from '../jira/rest';
 import type { HandOverPreview, HandoffPanel, HandoffView } from '../shared/defs';
@@ -265,6 +265,11 @@ export async function runHandOverStep(viewer: string, id: string): Promise<(Hand
   try {
     const exec = await getExecution(id);
     if (!exec) throw new NotFound("This handoff's run data is missing.");
+    // Links people open are built on the site's own address, read fresh each call (this also
+    // replaces an api.atlassian.com address saved by 9.14.0).
+    const site = (await siteUrl()) ?? originOf(exec.siteUrl);
+    if (site) exec.siteUrl = site;
+    else delete exec.siteUrl;
     for (let step = nextStep(exec); step && Date.now() - started < BUDGET_MS; step = nextStep(exec)) {
       const t0 = Date.now();
       if (step.kind === 'tracker') await runTracker(exec, audit);
@@ -273,7 +278,7 @@ export async function runHandOverStep(viewer: string, id: string): Promise<(Hand
       else await runFinish(exec, audit);
       exec.updatedAt = new Date().toISOString();
       await putExecution(id, exec);
-      log('handoff.run.step', { id, kind: step.kind, ...(step.kind === 'items' ? { n: step.indexes.length } : {}), ms: Date.now() - t0 });
+      log('handoff.run.step', { id, kind: step.kind, ...(step.kind === 'items' ? { n: step.indexes.length } : {}), ms: Date.now() - t0, site: Boolean(exec.siteUrl) });
     }
     const state = executionState(exec);
     const c = executionCounts(exec);
@@ -376,13 +381,8 @@ async function runTracker(exec: Execution, audit: AuditEntry[]): Promise<void> {
       }
       if (!r.ok) throw new Error(`Jira didn't create the Handoff work item (${r.status}): ${r.error}`);
       Object.assign(t, { key: r.data.key, id: r.data.id });
-      exec.siteUrl ??= originOf(r.data.self);
       if (exec.siteUrl) t.url = `${exec.siteUrl}/browse/${t.key}`;
       audit.push(entry(exec, 'tracker.create', r.data.key, true, { ...(t.url ? { url: t.url } : {}), detail: `${type.name} in ${t.project.name}` }));
-    }
-    if (!exec.siteUrl) {
-      const r = await jira.getIssue(t.key!, ['summary']);
-      if (r.ok) exec.siteUrl = originOf(r.data.self);
     }
     if (exec.siteUrl) t.url = `${exec.siteUrl}/browse/${t.key}`;
     const p = await jira.setIssueProperty(t.key!, HANDOFF_PROPERTY, { handoffId: exec.handoffId, ref: exec.ref });
@@ -396,8 +396,17 @@ async function runTracker(exec: Execution, audit: AuditEntry[]): Promise<void> {
   }
 }
 
-const pageUrl = (exec: Execution, p: { _links?: { webui?: string; base?: string } }) =>
-  p._links?.webui ? (p._links.base ? `${p._links.base}${p._links.webui}` : exec.siteUrl ? `${exec.siteUrl}/wiki${p._links.webui}` : undefined) : undefined;
+/** The page's address on the site (`_links.webui` is relative to the site's /wiki). */
+function pageUrl(exec: Execution, p: { _links?: { webui?: string; base?: string } }): string | undefined {
+  const site = exec.siteUrl ?? originOf(p._links?.base);
+  return p._links?.webui?.startsWith('/') && site ? `${site}/wiki${p._links.webui}` : undefined;
+}
+
+/** The site's address for links people open (never the API gateway; see `originOf`). */
+async function siteUrl(): Promise<string | undefined> {
+  const r = await jira.serverInfo();
+  return r.ok ? originOf(r.data.baseUrl) : undefined;
+}
 
 async function runPage(exec: Execution, audit: AuditEntry[]): Promise<void> {
   const pg = exec.page;
@@ -414,7 +423,7 @@ async function runPage(exec: Execution, audit: AuditEntry[]): Promise<void> {
       const r = await conf.updatePage({ id: pg.id, title: pg.title, storageHtml: html, version: (pg.version ?? 1) + 1 });
       if (!r.ok) throw new Error(`Confluence didn't update the handover page (${r.status}): ${r.error}`);
       pg.version = r.data.version?.number ?? (pg.version ?? 1) + 1;
-      pg.url ??= pageUrl(exec, r.data);
+      pg.url = pageUrl(exec, r.data) ?? pg.url;
       audit.push(entry(exec, 'page.update', pg.title, true, { ...(pg.url ? { url: pg.url } : {}), detail: `In ${space.name}` }));
     } else {
       let r = await conf.createPage({ spaceId: space.id, title: pg.title, storageHtml: html });
@@ -444,13 +453,13 @@ async function runPage(exec: Execution, audit: AuditEntry[]): Promise<void> {
 }
 
 /** A comment this handoff already posted on the work item (by the same person, with the reference line). */
-async function findComment(key: string, exec: Execution): Promise<string | null> {
+async function findComment(key: string, exec: Execution): Promise<{ id: string; body: unknown } | null> {
   const r = await jira.getComments(key, 50);
   if (!r.ok) throw new Error(`Couldn't read the comments on ${key} (${r.status}): ${r.error}`);
   const marker = markerText(exec.ref);
   for (const raw of r.data.comments) {
     const c = raw as { id?: string; author?: { accountId?: string }; body?: unknown };
-    if (c.id && c.author?.accountId === exec.by.accountId && adfToText(c.body).includes(marker)) return c.id;
+    if (c.id && c.author?.accountId === exec.by.accountId && adfToText(c.body).includes(marker)) return { id: c.id, body: c.body };
   }
   return null;
 }
@@ -482,11 +491,23 @@ async function runItem(exec: Execution, task: ItemTask, audit: AuditEntry[]): Pr
     stage = 'comment';
     if (!task.commentId) {
       const existing = await findComment(key, exec);
+      const body = commentAdf(exec, task);
       if (existing) {
-        Object.assign(task, { commentId: existing, commentKept: true });
-        audit.push(entry(exec, 'item.comment', key, true, { detail: 'Kept the comment an earlier attempt posted' }));
+        // Never a second comment. If the one there reads differently (e.g. a link was wrong), bring it
+        // up to date without notifying watchers again.
+        if (adfSignature(existing.body) !== adfSignature(body)) {
+          let u = await jira.updateComment(key, existing.id, body, false);
+          if (!u.ok && (u.status === 400 || u.status === 403)) {
+            // Not documented as admin-only, but issue edits are: fall back to Jira's default (notify).
+            log('handoff.comment.quietRejected', { id: exec.handoffId, key, status: u.status });
+            u = await jira.updateComment(key, existing.id, body, true);
+          }
+          if (!u.ok) throw new Error(`Jira didn't update the earlier comment on ${key} (${u.status}): ${u.error}`);
+          audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: 'Updated the comment an earlier attempt posted, which was out of date' }));
+        } else audit.push(entry(exec, 'item.comment', key, true, { detail: 'Kept the comment an earlier attempt posted' }));
+        Object.assign(task, { commentId: existing.id, commentKept: true });
       } else {
-        const c = await jira.addComment(key, commentAdf(exec, task), [{ key: HANDOFF_PROPERTY, value: { handoffId: exec.handoffId, ref: exec.ref } }]);
+        const c = await jira.addComment(key, body, [{ key: HANDOFF_PROPERTY, value: { handoffId: exec.handoffId, ref: exec.ref } }]);
         if (!c.ok) throw new Error(`Jira didn't add the comment on ${key} (${c.status}): ${c.error}`);
         task.commentId = c.data.id;
         audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: `For ${successor.name}` }));

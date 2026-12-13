@@ -615,7 +615,7 @@ One minor deploy to development (9.12.0). No manifest change: the new resolvers 
 
 ## Phase 6: Execution (2026-12-13)
 
-One minor deploy to development (9.14.0). No new scopes: every call is covered by `read:jira-work`, `write:jira-work`, `read:jira-user`, `read:page:confluence` and `write:page:confluence`, which Baton already had. The manifest change is a display condition on the issue panel. Still eligible for Runs on Atlassian.
+Two minor deploys to development (9.14.0, then 9.15.0 to fix the links; see Surprises). No new scopes: every call is covered by `read:jira-work`, `write:jira-work`, `read:jira-user`, `read:page:confluence` and `write:page:confluence`, which Baton already had. The manifest change is a display condition on the issue panel. Still eligible for Runs on Atlassian.
 
 ### What was verified
 - **Unit tests (`test/execute.test.ts`, 16 tests):**
@@ -631,7 +631,11 @@ One minor deploy to development (9.14.0). No new scopes: every call is covered b
   - the activity log;
   - the issue panel, both as the person who ran the handoff and as a new owner.
   - Screenshots 16–22 are in `docs/screens/`.
-- **On the demo site: not yet.** This needs Ansh to run a handoff on PHX2 data, then check:
+- **On the demo site, first run (9.14.0, Ansh, checked in `forge logs`):**
+  - His own handoff: 15 work items reassigned to 4 people, 15 comments, the Handoff work item (PHX2-25) and the handover page created, and the results written back.
+  - No failures. 12.9 s from start to done.
+  - But the Handoff work item's link opened `https://api.atlassian.com/browse/PHX2-25` (404); see Surprises.
+- **Still to check on the site:** Ansh to look at:
   - the reassignments;
   - how the comments look in Jira;
   - the Handoff work item and the handover page, and the link between them;
@@ -667,6 +671,7 @@ One minor deploy to development (9.14.0). No new scopes: every call is covered b
     - the work item by summary and that line, among the user's issues in the project from the last 2 days;
     - the page by title and that line.
   - `GET` comments documents `expand` only for `renderedBody`, so a comment property can't be read back in the list. The text line is the reliable check, and the comment property is set as well.
+  - A comment Baton finds again is never posted twice. If it reads differently from what Baton would post now (its text or any link target, compared by `adfSignature`), Baton updates it in place with `notifyUsers=false`. The spec doesn't restrict that flag to admins; if Jira refuses it, Baton logs `handoff.comment.quietRejected` and updates with notifications on.
   - "Run every step again (development check)" (outside production only) clears the saved ids and runs everything again, so these lookups run against real Jira and Confluence.
 - **Audit:** every change is an entry with time, who, what, target, before → after, and ok/failed with the error. It is stored at `handoff-audit:<id>` and shown as the Activity log. Logs carry keys and outcomes, never names (`handoff.audit`, `handoff.run.*`).
 - **Successors are looked up again in Jira before anything runs** (as the user):
@@ -677,4 +682,15 @@ One minor deploy to development (9.14.0). No new scopes: every call is covered b
   - Shown only on work items with the `baton-handoff` property (`displayConditions.entityPropertyExists`). Jira only offers it to people who can edit the work item.
   - The person who ran the handoff sees what failed and "Open in Baton" (`router.navigate` to the global page's `/handoffs/<id>`).
   - Anyone else sees the outcome and the items handed to them, which the work item's description already shows.
+- **Links people open use the site's own address:**
+  - It comes from `GET /rest/api/3/serverInfo` (`baseUrl`, no scope needed), read at the start of every step call.
+  - Pages are `<site>/wiki` + `_links.webui`.
+  - `originOf` refuses `api.atlassian.com`.
 - **The confirmation is a Forge modal** (`Modal` from `@forge/bridge`, size large). It loads this same app with `extension.modal = { kind: 'confirm-handoff', id }` and reports back only `{ started: true }`.
+
+### Surprises
+- **Through Forge, the `self` links in Jira's API responses point at the API gateway, not the site.**
+  - 9.14.0 built the Handoff work item's link from the `self` of the create response. People got `https://api.atlassian.com/browse/PHX2-25`, which returns 404.
+  - That link was in three places: the Baton page, the handover page's "Tracked in" line, and all 15 comments ("tracked in PHX2-25").
+  - Fixed in 9.15.0: the site's address now comes from `serverInfo.baseUrl`.
+  - The development re-run check repairs that first run: it finds PHX2-25 and the page again and rewrites them, and updates the 15 comments in place, because their links differ.

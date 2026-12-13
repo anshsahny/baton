@@ -21,7 +21,7 @@ import { commentAdf, esc, pageStorage, trackerAdf } from '../src/core/handoverCo
 import type { Pack } from '../src/core/handoff';
 import { buildPack } from '../src/core/pack';
 import { applyReviewChanges, emptyReview } from '../src/core/review';
-import { adfToText, storageToText } from '../src/core/text';
+import { adfSignature, adfToText, storageToText } from '../src/core/text';
 import { ADA, ALANA, CASSI, demoContext, ME, NOW } from './handoffContext';
 
 const pack: Pack = buildPack(demoContext(), { now: NOW });
@@ -244,5 +244,25 @@ describe('content', () => {
     expect(storageToText(html)).toContain(markerText(exec.ref));
     expect(html).toContain('<table><tbody><tr><th>Item</th>');
     expect(esc(`"a'<b>&`)).toBe('&quot;a&#39;&lt;b&gt;&amp;');
+  });
+});
+
+describe('links people open', () => {
+  it('takes the site address from the base URL, never the API gateway', () => {
+    expect(originOf('https://example.atlassian.net')).toBe('https://example.atlassian.net');
+    expect(originOf('https://api.atlassian.com/ex/jira/abc/rest/api/3/issue/10001')).toBeUndefined();
+  });
+
+  it('tells an out-of-date comment from the same comment as Jira stored it', () => {
+    const exec = execution();
+    Object.assign(exec.tracker, { key: 'PHX-120', url: 'https://api.atlassian.com/browse/PHX-120' });
+    const task = exec.items.find((i) => i.action === 'reassign')!;
+    const stale = commentAdf(exec, task);
+    exec.tracker.url = 'https://example.atlassian.net/browse/PHX-120';
+    const fresh = commentAdf(exec, task);
+    // Jira adds ids and attributes when it stores a document; that alone isn't a difference.
+    const stored = JSON.parse(JSON.stringify(fresh).replace(/"attrs":\{"id"/g, '"attrs":{"localId":"x","accessLevel":"","id"'));
+    expect(adfSignature(stale)).not.toBe(adfSignature(fresh));
+    expect(adfSignature(stored)).toBe(adfSignature(fresh));
   });
 });

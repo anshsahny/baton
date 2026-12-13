@@ -67,6 +67,19 @@ export const addComment = (key: string, body: unknown, properties?: Array<{ key:
   call<{ id: string; self?: string }>(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: { body, ...(properties ? { properties } : {}) } });
 
 /** Write: approved UI flows only. */
+/**
+ * Edits a comment (write:jira-work; the user must be allowed to edit it). `notifyUsers=false` keeps a
+ * link fix from emailing watchers; the spec doesn't restrict it to admins (unlike issue edits).
+ */
+export const updateComment = (key: string, id: string, body: unknown, notifyUsers: boolean) =>
+  call<{ id: string }>(route`/rest/api/3/issue/${key}/comment/${id}?notifyUsers=${String(notifyUsers)}`, { method: 'PUT', body: { body } });
+
+/**
+ * The site's own address (`baseUrl`, e.g. https://example.atlassian.net). Needs no scope. Use this for
+ * links people open: through Forge, the `self` links in API responses point at api.atlassian.com.
+ */
+export const serverInfo = () => call<{ baseUrl?: string }>(route`/rest/api/3/serverInfo`);
+
 export const createIssue = (fields: Record<string, unknown>) => call<{ id: string; key: string; self?: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
 
 /** Write: approved UI flows only (the Handoff work item's description). Scope: write:jira-work. */

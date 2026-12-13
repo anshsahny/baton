@@ -376,11 +376,14 @@ export function defaultSpace<T extends { key: string }>(items: readonly ItemTask
   return best ?? spaces[0];
 }
 
-/** https://x.atlassian.net from an API url Jira or Confluence returned. */
+/**
+ * https://x.atlassian.net from the site's base URL. Never the API gateway (api.atlassian.com): through
+ * Forge, `self` links in API responses point there, and people can't open them (FINDINGS, Phase 6).
+ */
 export function originOf(url: string | undefined): string | undefined {
   try {
     const u = new URL(url ?? '');
-    return u.protocol === 'https:' ? u.origin : undefined;
+    return u.protocol === 'https:' && u.hostname !== 'api.atlassian.com' ? u.origin : undefined;
   } catch {
     return undefined;
   }
