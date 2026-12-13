@@ -183,7 +183,7 @@ objects(ids: [ID!]!): [ObjectResult]!
   - On the second poll, **13 s** after creation, it was visible in all three places at once: `atlassianUserContent(roles: [CREATED], since: "P1D")`, `confluencePageCreator` (Ansh) and `confluencePageContributors` (Ansh).
   - Latency is therefore somewhere between 1 and 13 s.
 
-### Step 6: Spike C, as-user inside an async consumer (2026-12-13) ❌ → architecture adjusted
+### Step 6: Spike C, as-user inside an async consumer (2026-12-13) ❌ → architecture adjusted (proven end to end in Spike E)
 
 Setup (app v5.0.0):
 - A resolver (called from the page, so with a user) pushed two events to a `consumer` queue (`@forge/events` 3.0.12; the 3.x major only adds TypeScript 5 support, so the 2.x docs apply): one immediate, one with `delayInSeconds: 90`.
@@ -198,7 +198,7 @@ Result:
 **Adjustment: gather as user in resolvers, analyse in the background without a user**
 1. **Gather (as user):** the page calls resolvers (25 s limit each) that run the curated queries with `api.asUser()`. Each call returns a slice (one query × N pages). The page orchestrates the slices and shows progress. Inside a resolver a TWG call is about 100–300 ms, so one invocation can comfortably handle about 20–40 pages.
 2. **Store:** gathered context goes to KVS **keyed by the viewer's accountId** (plus the subject person), because what one user can see must never be shown to another. This is the CLAUDE.md permission rule applied to caching.
-3. **Analyse (no user needed):** a queue event triggers a consumer (up to 900 s) that reads the stored context and runs the LLM and scoring. That needs no `asUser()` call. Spike E confirms whether `@forge/llm` works inside a consumer.
+3. **Analyse (no user needed):** a queue event triggers a consumer (up to 900 s) that reads the stored context and runs the LLM and scoring. That needs no `asUser()` call. Spike E confirmed that `@forge/llm` works inside a consumer with no principal (Step 8).
 4. **No scheduled precompute of TWG data:** scheduled triggers and consumers have no user. Precompute happens when a user opens Baton (or through a Rovo action running as that user, which Spike F checks). Rovo actions read the per-viewer cache.
 
 ### Step 7: Spike D, Confluence from the Jira app (2026-12-13) ✅ needs the Confluence connection
@@ -233,3 +233,47 @@ Result:
   - Whether Codegeist's rules say anything about listing.
 - **Design consequence:** the "create Confluence handover page" action must check access first. On 403 "not installed", show "Connect Baton to Confluence" instructions and offer the Jira fallback (handover pack as a Jira issue). It must never fail silently.
 - Reverting to single-app compatibility is only possible with no installations (`forge uninstall` from Confluence, then Jira).
+
+### Step 8: Spike E, Forge LLM (2026-12-13) ✅
+
+Setup (app v7.0.0):
+- `@forge/llm` 1.1.1 (latest) plus the manifest module `llm: [{ key: baton-llm, model: [claude] }]`.
+- Adding the module is a **major version** (`forge lint` flags it as `MAJOR_VERSION_RULE`, "usage of core:llm module"). Admins see that the app uses Forge LLMs at install.
+- The deploy still reported the app as eligible for **Runs on Atlassian**.
+- Test input: a synthetic ~23k-character handover note (12 sections, 8 real decisions, 4 decoys: "discussed but did not reach a decision").
+- Extraction used a **forced tool call** (`tool_choice: { type: 'function', function: { name: 'record_decisions' } }`) returning `{summary, quote, sectionId}[]`. The backend then checked that each `quote` is an exact substring of the source (the CLAUDE.md rule).
+
+| Call | Where | Model | LLM time | Tokens in / out | Result | Cost (USD) |
+|---|---|---|---|---|---|---|
+| `list()` | resolver | – | 0.36 s | – | 11 models with status and credit rates; matches the docs table | free |
+| ping | resolver | `claude-haiku-5-5` | 0.67 s | 18 / 4 | "OK" | 0.00002 |
+| extract | resolver | `claude-haiku-5-5` | 2.5 s | 7,782 / 650 | 8 of 8 decisions, 8 of 8 quotes verbatim, 0 decoys | 0.0055 |
+| extract | resolver | `claude-sonnet-5-5` | 4.4 s | 7,655 / 792 | 8 of 8, 8 of 8, 0 decoys | 0.023 |
+| extract | **consumer** | `claude-sonnet-5-5` | 5.0 s | 7,655 / 814 | 8 of 8, 8 of 8, 0 decoys; `context.principal` undefined, still worked; queue start 1 s after the push | 0.023 |
+
+The whole run cost about **$0.05**. Cost is computed from `usage` × the `list()` credit rates × $0.10 per input credit and $0.50 per output credit. It hasn't been checked against the developer console bill yet.
+
+**Response-shape surprises (parse defensively in `src/core/`)**
+- `choices[0].message.content` came back as an **array of parts** (`[{type:"text", text:"OK"}]`), not a string. The type allows both forms, so handle both.
+- `tool_calls[0].function.arguments` came back as a **JSON string**, even though the SDK type says `object`. Accept a string or an object.
+- `finish_reason` values are Anthropic-style: `end_turn` and `tool_use`, not OpenAI's `stop`/`tool_calls`.
+- Haiku and Sonnet count the same input differently (7,782 vs 7,655 tokens), so budget by model.
+
+**Limits that matter (docs, per installation):**
+- 100 requests per minute and 500k tokens per minute.
+- Context: Haiku 200k in / 64k out; Sonnet 1M in / 128k out.
+- Inference up to 5 min (in async functions with a long enough timeout).
+- No free allowance: every token is billed to the developer.
+- Requests pass the same moderation as Atlassian's own AI features.
+- `temperature`/`top_p` must be omitted for the 5.x models.
+
+**Consequences for Baton**
+- **The Spike C workaround is proven:** the page gathers as the user, KVS keyed per viewer, then a consumer runs the LLM without a user.
+- **Use the consumer for multi-document analysis.** A single ~8k-token extraction fits easily in a 25 s resolver (2.5–4.4 s), so a resolver works for one document. Several documents, or retries, belong in the consumer.
+- **Model choice:**
+  - `claude-haiku-5-5` for per-document extraction: fastest, about ¼ the cost, and equal on this test.
+  - `claude-sonnet-5-5` for the final handover synthesis.
+  - Both are ACTIVE until at least Sep–Oct 2027.
+  - Caveat: the synthetic test is easy. Extraction quality on realistic seeded content still has to be checked when that phase is built.
+- **Cost per handover is negligible:** about $0.01–0.05 even with 5–10 documents on Haiku plus one Sonnet synthesis. Keep `max_completion_tokens` set, and record `usage` in the audit record.
+- **Not tested:** `stream()`, Forge Realtime push (we polled KVS every 5 s instead; push-to-result was 11 s including the poll interval), rate-limit and error responses, and prompts near the context limits.
