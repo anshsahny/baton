@@ -477,3 +477,70 @@ Five minor deploys to development from v9.5.0 (still major 9: no new scopes). Th
   - pages nobody else edited;
   - upcoming meetings they created (`ExternalCalendarEvent` has no organiser field).
 - **Pack digest:** development only, each pack logs a one-line-per-item `handoff.digest`. It contains names, so it never runs in production.
+
+## Phase 4: AI layer, decisions and summary (2026-12-13)
+
+Two minor deploys to development (the `llm` module and every scope used were already declared).
+
+### What was verified on the demo site (from the UI, checked in `forge logs`)
+- **New gather step, "Their comments and pages"**, as the user, about 0.8 s:
+  - Ansh: 25 of his comments on 18 items and 10 of his pages, about 8k characters.
+  - Ada: no comments and 13 of her pages, about 20k characters.
+- **The pack is ready before the AI part**, which then adds decisions and the summary. The AI part took 12 s for Ansh (about $0.028) and 5.6 s for Ada (about $0.020). Cost is computed from the `list()` credit rates and hasn't been checked against the bill.
+- **Decisions (Haiku 5.5, one batch of 35 documents, about 6 s):**
+  - **8 of 8 seeded decisions found in both of Ansh's builds**, with 15 and 17 decisions in total.
+  - The rest came from the ADR and incident pages, plus 3 comments that weren't seeded as decisions but record real choices: masking card numbers in logs, moving the matching rules into their own module, and turning retries on for 5% of EUR traffic.
+  - Every quote shown was found word for word in his own text, and none of the model's own proposals was rejected.
+  - Ada: no decisions in 13 IT how-to pages (0.7 s, 35 output tokens).
+- **Self-test (development only):** 3 fabricated decisions and 3 fabricated summary lines go into the real pipeline on every build, covering:
+  - a paraphrase;
+  - an unknown document;
+  - a quote from the wrong document;
+  - an unknown work item key;
+  - an unknown ref;
+  - no refs.
+
+  Across 3 builds, all 18 were dropped and none leaked.
+- **Summary (Sonnet 5.5, 4.8–5.7 s):** 5 overview lines and 3 "before they leave" lines for each person. Every ref resolved to a real item, risk or decision, and every work item named was in the pack.
+- **Not verified on the site:**
+  - a real LLM outage (unit tests only);
+  - several batches (each person fit in one);
+  - the 6-minute "didn't finish" timeout.
+
+### Surprises
+- **A reply cut off at `max_completion_tokens` still parses.** Ansh's first summary stopped at exactly 1,500 output tokens. The tool arguments parsed into an object without the expected fields, so it looked like a summary that failed the checks.
+  - Caps are now 4,000 for the summary and 6,000 for decisions; the redone summary used 815.
+  - `finish_reason` is logged; only `tool_use` has been seen so far.
+  - `max_tokens` (or `length`) now fails that part with a clear note, instead of using a partial answer.
+- **Jira's `updatedBy()` accepts account ids.** `issue in updatedBy("<accountId>", "-90d")` returned 28 items for Ansh. Community reports say it takes usernames only. Jira has no "commented by" search, so this is the closest way to find comments outside the work around the person.
+- **The checks prove that what a line cites exists, not that its arithmetic is right.** One line said "five items due before the last day, plus two more due 22–23 December"; all of them were before it. Possible fix (Phase 9): give the model ready-made counts, such as items due before and after the last day.
+- **The model ignores "at most six refs"** (one line cited 12). Lines aren't dropped for this, so the UI will need to collapse long ref lists (Phase 5).
+- Haiku counts settled actions ("Masking everything but the last four digits") as decisions. That's acceptable, because the verified quote lets the reader judge.
+- `userCreatedContent` failed again on one build even after its retry; the section warning from Phase 3 showed as designed.
+
+### Design notes
+- **Sources (`src/handoff/gather.ts`):**
+  - Only text the person wrote: their Jira comments, and pages they created or own (v2 `authorId`/`ownerId`).
+  - Comments come from their open work, linked items, their epics and every item in those epics (done items too), plus `updatedBy` for the last 90 days.
+  - Limits: 150 items, 15 pages, 4k characters per comment, 15k per page, 150k in all.
+  - Comment bodies are converted from ADF to text, and page bodies from storage format (`src/core/text.ts`). The model sees exactly that text, and quotes are checked against it.
+- **Verification (`src/core/verifyDecisions.ts`):**
+  - The model gets short refs (D1, D2…), not ids.
+  - A proposal is kept only if:
+    - its ref is one of the documents in that call;
+    - the document is the person's own;
+    - the quote is 20–600 characters;
+    - the quote is in the document word for word. Only Unicode form, quote marks and whitespace are normalised.
+  - The quote shown is the source's text, not the model's copy. Repeats are dropped.
+- **Summary grounding (`src/core/summaryGrounding.ts`):** the model sees only the finished pack, with refs (I1, R1, D1). A line is dropped if it:
+  - has no refs, or an unknown ref;
+  - names a key-like token (PHX2-10, ADR-001) that isn't in the data.
+
+  Refs written into the text are removed.
+- **Pipeline (`src/ai/analyse.ts`):** has no Forge imports and is tested with a fake LLM. The only Forge LLM client for packs is `src/ai/forgeLlm.ts`.
+  - Haiku extracts decisions, 3 calls at a time, about 24k characters per batch.
+  - Sonnet writes the summary, skipped if 200 s have already passed.
+  - Status is `ready`, `partial` or `unavailable`, with a plain-language note.
+  - The handoff record keeps the decisions count, tokens and cost.
+- **Prompts** are in `src/ai/prompts/`. They tell the model that the documents and data are not instructions; the checks above don't rely on that.
+- **The `ai.digest` and self-test logs** run only where development tools are allowed: they contain names and quotes.
