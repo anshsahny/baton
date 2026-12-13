@@ -1,84 +1,193 @@
 modules:
   jira:globalPage:
-    - key: baton-hello-world-page
-      resource: main
+    - key: baton-page
+      resource: baton-ui
       resolver:
         function: resolver
       title: Baton
+      icon: resource:baton-ui;icon.svg
+  # Phase 6: status of a Handoff work item, with a link back to the pack
+  jira:issuePanel:
+    - key: baton-handoff-panel
+      resource: baton-ui
+      resolver:
+        function: resolver
+      title: Baton handoff
+      icon: resource:baton-ui;icon.svg
   llm:
     - key: baton-llm
       model:
         - claude
-  # Spike F: hello Rovo agent + one GET action, also exposed as an MCP tool
   rovo:agent:
     - key: baton-agent
-      name: Baton (spike)
-      description: Phase 0 probe. Shows what Baton can see about a person's open work.
-      prompt: |
-        You are Baton, a test agent. When the user asks what someone is working on, or asks you to run the probe,
-        call the baton-probe action. Pass the person's name or email as the person input if they named someone;
-        leave it empty for the current user. Report what the action returned: the subject, how many assigned work
-        items the Teamwork Graph returned and up to five of them with links, plus the timing. Never invent items.
-        If the action reports an error, say so plainly.
+      name: Baton
+      description: Plans handoffs when people leave, go on leave or change teams, and flags single points of failure.
+      icon: resource:baton-ui;icon.svg
+      prompt: resource:agent;prompt.md
       conversationStarters:
-        - Run the Baton probe for me
-        - What is Alana Grant working on?
+        - What would we lose if Alana Grant left tomorrow?
+        - Prepare a handoff for Alana Grant
+        - Who is a single point of failure in my team?
       actions:
-        - baton-probe
+        - get-person-context
+        - get-handoff-pack
+        - suggest-successors
+        - get-decisions
+        - find-single-points-of-failure
+      skills:
+        - handoff-planner
+  rovo:skill:
+    - key: handoff-planner
+      source:
+        dir: skills/handoff-planner
+      dependencies:
+        tools:
+          - get-person-context
+          - get-handoff-pack
+          - suggest-successors
+          - get-decisions
+  # All actions are GET and read-only (CLAUDE.md). Phase 1 stubs; Phase 8 implements them.
   action:
-    - key: baton-probe
-      name: Baton probe
-      function: rovo-probe
+    - key: get-person-context
+      name: Get person context
+      function: action-person-context
       actionVerb: GET
       description: |
-        Look up a person's open assigned Jira work items through the Teamwork Graph, as the signed-in user.
-        Use it when asked what someone is working on, or to run the Baton probe.
+        Summarise what a person owns, works on and knows about in Jira, Confluence and the Teamwork Graph,
+        as the signed-in user. Use it when asked what someone is working on or what they know.
       inputs:
         person:
           title: Person
           type: string
           required: false
-          description: Name or email of the person to look up. Leave empty for the signed-in user.
+          description: Name, email or account ID of the person. Leave empty for the signed-in user.
+    - key: get-handoff-pack
+      name: Get handoff pack
+      function: action-handoff-pack
+      actionVerb: GET
+      description: |
+        Get the handoff pack for a person who is leaving, going on leave or changing teams: what is at risk,
+        what already has an owner and what still needs one. Use it when asked to prepare or review a handoff.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: true
+          description: Name, email or account ID of the person who is leaving.
+    - key: suggest-successors
+      name: Suggest successors
+      function: action-successors
+      actionVerb: GET
+      description: |
+        Suggest who could take over a person's work, with the evidence for each suggestion.
+        Use it when asked who should pick up someone's work.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: true
+          description: Name, email or account ID of the person whose work needs new owners.
+        workItem:
+          title: Work item
+          type: string
+          required: false
+          description: Optional work item key, to suggest successors for one item only.
+    - key: get-decisions
+      name: Get decisions
+      function: action-decisions
+      actionVerb: GET
+      description: |
+        List decisions a person made or recorded, each with a verbatim quote and a link to its source.
+        Use it when asked what someone decided or why something was done.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: true
+          description: Name, email or account ID of the person.
+    - key: find-single-points-of-failure
+      name: Find single points of failure
+      function: action-spof
+      actionVerb: GET
+      description: |
+        Find work and knowledge that only one person holds, for a team, Jira space or Confluence space.
+        Use it when asked about bus factor or who the team depends on.
+      inputs:
+        scope:
+          title: Team or space
+          type: string
+          required: false
+          description: Team name, Jira space key or Confluence space key. Leave empty for the signed-in user's teams.
   rovo:mcp:
     - key: baton-mcp
       name: Baton Context
       tools:
-        - baton-probe
+        - get-person-context
+        - get-handoff-pack
+        - suggest-successors
+        - get-decisions
+        - find-single-points-of-failure
+  # Background analysis. Consumers have no user context (Spike C): they only read what a resolver
+  # gathered as the user and stored per viewer.
   consumer:
-    - key: spike-c-consumer
-      queue: spike-c
-      function: spike-c-function
+    - key: baton-jobs-consumer
+      queue: baton-jobs
+      function: jobs
   function:
     - key: resolver
-      handler: index.handler
-    - key: spike-c-function
-      handler: consumer.handler
+      handler: index.resolver
+    - key: jobs
+      handler: index.jobs
       timeoutSeconds: 300
-    - key: rovo-probe
-      handler: rovo.probe
+    - key: action-person-context
+      handler: index.getPersonContext
+    - key: action-handoff-pack
+      handler: index.getHandoffPack
+    - key: action-successors
+      handler: index.suggestSuccessors
+    - key: action-decisions
+      handler: index.getDecisions
+    - key: action-spof
+      handler: index.findSinglePointsOfFailure
 resources:
-  - key: main
-    path: static/hello-world/build
+  - key: baton-ui
+    path: static/baton-ui/dist
+  - key: agent
+    path: agent
 permissions:
   scopes:
-    # Teamwork Graph (Spike A): one scope per object type read
+    # Teamwork Graph: one scope per object type (src/graph/scopes.ts; test/scopes.test.ts keeps them in step)
     - read:graph:user:atlassian
     - read:graph:team:atlassian
+    - read:graph:goal:atlassian
+    - read:graph:project:atlassian
     - read:graph:issue:jira
+    - read:graph:issue-status:jira
+    - read:graph:issue-comment:jira
+    - read:graph:project:jira
     - read:graph:page:confluence
     - read:graph:blogpost:confluence
-    - read:graph:project:jira
-    # Jira REST: user search (find seeded people to query)
+    - read:graph:space:confluence
+    - read:graph:pull-request:external
+    - read:graph:calendar-event:external
+    - read:graph:video:loom
+    - read:graph:meeting:loom
+    # Jira REST: current user and user search
     - read:jira-user
-    # Jira REST: projects + JQL counts (ground truth to compare with TWG)
+    # Jira REST: read work items and JQL search
     - read:jira-work
-    # Jira REST: Spike B creates 3 labelled test issues (button click only)
+    # Jira REST: reassign, comment, create the Handoff work item (approved UI flows only)
     - write:jira-work
-    # Forge KVS: Spike C consumer results
+    # Forge KVS and custom entities: cached context, handoff packs, audit records
     - storage:app
-    # Confluence REST: Spike D lists spaces and creates one test page (button click only)
+    # Confluence REST: pick a space, read source pages, create the handover page (approved UI flows only)
     - read:space:confluence
+    - read:page:confluence
     - write:page:confluence
+  content:
+    # Atlaskit components inject runtime styles
+    styles:
+      - unsafe-inline
 app:
   rovo:
     tag: baton
