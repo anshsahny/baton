@@ -2,7 +2,10 @@
 // then analyse it in a queue consumer (no user needed: it only reads what was gathered).
 
 import { Queue } from '@forge/events';
-import { newSteps, nextGatherStep, packSummary, upgradePack, type HandoffReason, type HandoffRecord, type Person } from '../core/handoff';
+import { runAi } from '../ai/analyse';
+import { forgeLlm } from '../ai/forgeLlm';
+import { newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
+import { describeLlmError } from '../core/llm';
 import { buildPack, packDigest } from '../core/pack';
 import type { HandoffView } from '../shared/defs';
 import { emptyContext, runGatherStep } from './gather';
@@ -102,12 +105,19 @@ export async function analyseHandoff(id: string, digest = false): Promise<void> 
     const ctx = await getContext(id);
     if (!ctx) throw new Error('Gathered data is missing.');
     const pack = buildPack(ctx, { now: new Date(), ...(rec.lastDay ? { lastDay: rec.lastDay } : {}) });
+    // The pack is usable before the LLM part: show it now, add decisions and the summary when they're ready.
+    pack.ai = pendingAi(new Date());
     const bytes = await putPack(id, pack);
     if (digest) console.log(JSON.stringify({ event: 'handoff.digest', id, ...packDigest(pack) }));
     rec.summary = packSummary(pack);
     rec.status = 'ready';
     delete rec.error;
     console.log(JSON.stringify({ event: 'handoff.analysed', id, ok: true, ms: Date.now() - started, bytes, summary: rec.summary, sources: ctx.sources.map((s) => `${s.id}:${s.ok ? s.count : 'failed'}${s.fallback ? '*' : ''}`) }));
+    rec.updatedAt = new Date().toISOString();
+    await putRecord(id, rec);
+    // The pack is already stored and ready: an AI failure must not mark it failed.
+    await addAi(id, rec, ctx, pack, digest).catch((e) => console.error(JSON.stringify({ event: 'ai.failed', id, error: describeLlmError(e) })));
+    return;
   } catch (e) {
     rec.status = 'failed';
     rec.error = String((e as Error)?.message ?? e).slice(0, 300);
@@ -115,4 +125,55 @@ export async function analyseHandoff(id: string, digest = false): Promise<void> 
   }
   rec.updatedAt = new Date().toISOString();
   await putRecord(id, rec);
+}
+
+/** The LLM part (Phase 4). Never fails the pack: problems end up in `pack.ai.note`. */
+async function addAi(id: string, rec: HandoffRecord, ctx: GatheredContext, pack: Pack, digest: boolean): Promise<void> {
+  const started = Date.now();
+  let ai: PackAi;
+  try {
+    ai = await runAi(ctx, pack, {
+      llm: forgeLlm,
+      reason: REASONS.find((r) => r.id === rec.reason)?.label,
+      selfTest: digest,
+      log: (e) => console.log(JSON.stringify({ ...e, id })),
+    });
+  } catch (e) {
+    ai = { ...(pack.ai ?? pendingAi(new Date(started))), status: 'unavailable', decisionsStatus: 'failed', summaryStatus: 'failed', finishedAt: new Date().toISOString(), note: `AI analysis failed: ${describeLlmError(e)}` };
+    console.error(JSON.stringify({ event: 'ai.failed', id, error: ai.note }));
+  }
+  pack.ai = ai;
+  await putPack(id, pack);
+  rec.summary = packSummary(pack);
+  rec.updatedAt = new Date().toISOString();
+  await putRecord(id, rec);
+  console.log(
+    JSON.stringify({
+      event: 'ai.done',
+      id,
+      ms: Date.now() - started,
+      status: ai.status,
+      documents: ai.documents,
+      decisions: ai.decisions.length,
+      rejected: ai.rejected,
+      summaryLines: (ai.summary?.overview.length ?? 0) + (ai.summary?.risks.length ?? 0),
+      calls: ai.calls.length,
+      in: ai.inputTokens,
+      out: ai.outputTokens,
+      usd: ai.usd,
+      ...(ai.note ? { note: ai.note } : {}),
+    }),
+  );
+  // Development only: the decisions and summary in full (they contain names and quotes).
+  if (digest) {
+    console.log(
+      JSON.stringify({
+        event: 'ai.digest',
+        id,
+        decisions: ai.decisions.map((d) => `${d.key ?? d.sourceTitle.slice(0, 40)} | ${d.decision} | "${d.quote.slice(0, 140)}"`),
+        overview: ai.summary?.overview.map((l) => `${l.text} [${l.refs.map((r) => r.label).join(', ')}]`),
+        risks: ai.summary?.risks.map((l) => `${l.text} [${l.refs.map((r) => r.label).join(', ')}]`),
+      }),
+    );
+  }
 }

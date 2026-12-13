@@ -2,13 +2,13 @@
 // Types only: no runtime imports, so both sides can import it.
 
 import type { CheckStatus, DiagnosticCheck } from '../core/diagnostics';
-import type { GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, Person } from '../core/handoff';
+import type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine } from '../core/handoff';
 import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
 
 export type { CheckStatus, DiagnosticCheck };
-export type { GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, Person };
+export type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine };
 
 export interface HandoffView {
   id: string;
