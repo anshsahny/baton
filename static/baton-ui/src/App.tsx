@@ -5,6 +5,7 @@ import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
 import { useEffect, useState } from 'react';
 import type { AppInfo } from '../../../src/shared/defs';
 import { invoke } from './api';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useForgeHistory } from './useForgeHistory';
 import { HandoffsView } from './views/Handoffs';
 import { IssuePanelView } from './views/IssuePanel';
@@ -14,15 +15,20 @@ import { SetupView } from './views/Setup';
 
 export const ISSUE_PANEL_KEY = 'baton-handoff-panel';
 
+export interface Nav {
+  pathname: string;
+  push: (path: string) => void;
+}
+
 interface Route {
   path: string;
   label: string;
-  render: (info: AppInfo) => JSX.Element;
+  render: (info: AppInfo, nav: Nav) => JSX.Element;
   devOnly?: boolean;
 }
 
 const ROUTES: Route[] = [
-  { path: '/handoffs', label: 'Handoffs', render: () => <HandoffsView /> },
+  { path: '/handoffs', label: 'Handoffs', render: (_info, nav) => <HandoffsView nav={nav} /> },
   { path: '/radar', label: 'Bus-factor radar', render: () => <RadarView /> },
   { path: '/setup', label: 'Setup', render: (info) => <SetupView info={info} /> },
   { path: '/dev/raw-context', label: 'Raw context (dev)', render: () => <RawContextView />, devOnly: true },
@@ -57,7 +63,7 @@ function GlobalPage() {
           {routes.map((r, i) => (
             <TabPanel key={r.path}>
               <Box paddingBlock="space.200" style={{ width: '100%' }}>
-                {i === selected ? r.render(info) : null}
+                {i === selected ? <ErrorBoundary resetKey={pathname}>{r.render(info, { pathname, push })}</ErrorBoundary> : null}
               </Box>
             </TabPanel>
           ))}
