@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "baton-ui-harness",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "source scripts/env.sh && npm --prefix static/baton-ui run harness"],
+      "port": 5199
+    }
+  ]
+}

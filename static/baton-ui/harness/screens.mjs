@@ -1,0 +1,143 @@
+// Saves a screenshot of each Handoffs state to docs/screens/, from the local harness (npm run harness
+// must be running). Drives headless Chrome over the DevTools protocol so it can click through the wizard.
+//   node harness/screens.mjs            (CHROME=/path/to/chrome and HARNESS_URL=… to override)
+
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BASE = process.env.HARNESS_URL ?? 'http://localhost:5199/';
+const OUT = new URL('../../../docs/screens/', import.meta.url);
+const PORT = 9333;
+const WIDTH = 1280;
+const HEIGHT = 900;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+mkdirSync(OUT, { recursive: true });
+const profile = mkdtempSync(join(tmpdir(), 'baton-screens-'));
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+
+async function target() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const page = list.find((t) => t.type === 'page');
+      if (page) return page.webSocketDebuggerUrl;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(200);
+  }
+  throw new Error('Chrome did not start');
+}
+
+const ws = new WebSocket(await target());
+await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+let seq = 0;
+const pending = new Map();
+ws.addEventListener('message', (m) => {
+  const msg = JSON.parse(m.data);
+  const p = msg.id && pending.get(msg.id);
+  if (!p) return;
+  pending.delete(msg.id);
+  if (msg.error) p.reject(new Error(msg.error.message));
+  else p.resolve(msg.result);
+});
+const send = (method, params = {}) =>
+  new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`${expression}: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+  return r.result.value;
+};
+const waitFor = async (expression, ms = 15000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await evaluate(expression)) return;
+    await sleep(100);
+  }
+  throw new Error(`Timed out waiting for ${expression}`);
+};
+const hasText = (t) => `document.body.innerText.includes(${JSON.stringify(t)})`;
+const click = (text) => evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)}).click()`);
+
+async function open(query, text) {
+  await send('Page.navigate', { url: `${BASE}?${query}` });
+  await waitFor('document.readyState === "complete"');
+  await waitFor(hasText(text));
+  await sleep(500); // fonts, transitions
+}
+
+/** Whole page, or just what's in the viewport now. */
+async function shot(name, { full = true } = {}) {
+  await sleep(300);
+  const { height, y } = await evaluate('({ height: document.documentElement.scrollHeight, y: window.scrollY })');
+  const clip = full ? { x: 0, y: 0, width: WIDTH, height: Math.max(height, HEIGHT), scale: 1 } : { x: 0, y, width: WIDTH, height: HEIGHT, scale: 1 };
+  const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full, clip });
+  writeFileSync(new URL(`${name}.png`, OUT), Buffer.from(r.data, 'base64'));
+  console.log(`saved docs/screens/${name}.png`);
+}
+
+try {
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+
+  await open('scenario=list-empty', 'Plan your first handoff');
+  await shot('01-list-empty', { full: false });
+  await open('scenario=list-loading', 'Loading your handoffs');
+  await shot('02-list-loading', { full: false });
+  await open('scenario=list', 'Your handoffs');
+  await shot('03-list', { full: false });
+
+  await open('scenario=wizard', 'Who is handing over?');
+  await waitFor(hasText('Sam Rivera'));
+  await shot('04-wizard-person', { full: false });
+  await click('Next');
+  await waitFor(hasText('What’s happening?'));
+  await shot('05-wizard-reason', { full: false });
+  await click('Next');
+  await waitFor(hasText('When is your last day?'));
+  await shot('06-wizard-last-day', { full: false });
+
+  await open('scenario=progress', 'Gathering Ada’s work');
+  await shot('07-gathering', { full: false });
+  await open('scenario=ai-pending', 'Reading Sam’s comments');
+  await shot('08-review-summary-pending', { full: false });
+  await open('scenario=review', 'Watch out for');
+  await shot('09-review');
+
+  await evaluate("document.getElementById('baton-openWork-0').scrollIntoView({ block: 'center' })");
+  await evaluate("document.querySelector('#baton-openWork-0 input[role=combobox]').focus()");
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+  await waitFor(hasText('Suggested by Baton'));
+  await shot('10-review-successor-picker', { full: false });
+
+  await open('scenario=review&theme=dark', 'Watch out for');
+  await shot('11-review-dark');
+  await open('scenario=wizard&theme=dark', 'Who is handing over?');
+  await waitFor(hasText('Sam Rivera'));
+  await shot('12-wizard-dark', { full: false });
+
+  await open('scenario=save-error', 'Watch out for');
+  await evaluate("document.querySelector('#baton-openWork-0 input[type=checkbox]').click()");
+  await waitFor(hasText('Your last change wasn’t saved'));
+  await evaluate('window.scrollTo(0, 0)');
+  await shot('13-save-error', { full: false });
+
+  await open('scenario=failed', 'Baton couldn’t build this pack');
+  await shot('14-failed', { full: false });
+  await open('scenario=missing', 'This handoff isn’t available');
+  await shot('15-not-found', { full: false });
+} finally {
+  ws.close();
+  chrome.kill();
+  await sleep(300);
+  rmSync(profile, { recursive: true, force: true });
+}
