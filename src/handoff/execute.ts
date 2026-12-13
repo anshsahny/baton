@@ -341,10 +341,13 @@ export async function replayHandOver(viewer: string, id: string): Promise<Handof
 
 // ---- Steps ----
 
-function entry(exec: Execution, action: AuditEntry['action'], target: string, ok: boolean, more: Partial<AuditEntry> = {}): AuditEntry {
+/** `how`: for logs, whether something was made, found again, kept or updated (re-run checks need it). */
+type How = 'created' | 'found' | 'posted' | 'kept' | 'updated';
+
+function entry(exec: Execution, action: AuditEntry['action'], target: string, ok: boolean, more: Partial<AuditEntry> = {}, how?: How): AuditEntry {
   const e: AuditEntry = { at: new Date().toISOString(), by: exec.by.accountId, action, target, ok, ...more };
   // Logs carry keys and outcomes only, never names.
-  log('handoff.audit', { id: exec.handoffId, action, target: action.startsWith('page') ? 'page' : target, ok, ...(ok ? {} : { error: e.detail }) });
+  log('handoff.audit', { id: exec.handoffId, action, target: action.startsWith('page') ? 'page' : target, ok, ...(how ? { how } : {}), ...(ok ? {} : { error: e.detail }) });
   return e;
 }
 
@@ -365,7 +368,7 @@ async function runTracker(exec: Execution, audit: AuditEntry[]): Promise<void> {
       const found = await findTracker(exec);
       if (found) {
         Object.assign(t, found);
-        audit.push(entry(exec, 'tracker.create', found.key, true, { detail: 'Found the one an earlier attempt created' }));
+        audit.push(entry(exec, 'tracker.create', found.key, true, { detail: 'Found the one an earlier attempt created' }, 'found'));
       }
     }
     if (!t.key) {
@@ -382,7 +385,7 @@ async function runTracker(exec: Execution, audit: AuditEntry[]): Promise<void> {
       if (!r.ok) throw new Error(`Jira didn't create the Handoff work item (${r.status}): ${r.error}`);
       Object.assign(t, { key: r.data.key, id: r.data.id });
       if (exec.siteUrl) t.url = `${exec.siteUrl}/browse/${t.key}`;
-      audit.push(entry(exec, 'tracker.create', r.data.key, true, { ...(t.url ? { url: t.url } : {}), detail: `${type.name} in ${t.project.name}` }));
+      audit.push(entry(exec, 'tracker.create', r.data.key, true, { ...(t.url ? { url: t.url } : {}), detail: `${type.name} in ${t.project.name}` }, 'created'));
     }
     if (exec.siteUrl) t.url = `${exec.siteUrl}/browse/${t.key}`;
     const p = await jira.setIssueProperty(t.key!, HANDOFF_PROPERTY, { handoffId: exec.handoffId, ref: exec.ref });
@@ -503,14 +506,14 @@ async function runItem(exec: Execution, task: ItemTask, audit: AuditEntry[]): Pr
             u = await jira.updateComment(key, existing.id, body, true);
           }
           if (!u.ok) throw new Error(`Jira didn't update the earlier comment on ${key} (${u.status}): ${u.error}`);
-          audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: 'Updated the comment an earlier attempt posted, which was out of date' }));
-        } else audit.push(entry(exec, 'item.comment', key, true, { detail: 'Kept the comment an earlier attempt posted' }));
+          audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: 'Updated the comment an earlier attempt posted, which was out of date' }, 'updated'));
+        } else audit.push(entry(exec, 'item.comment', key, true, { detail: 'Kept the comment an earlier attempt posted' }, 'kept'));
         Object.assign(task, { commentId: existing.id, commentKept: true });
       } else {
         const c = await jira.addComment(key, body, [{ key: HANDOFF_PROPERTY, value: { handoffId: exec.handoffId, ref: exec.ref } }]);
         if (!c.ok) throw new Error(`Jira didn't add the comment on ${key} (${c.status}): ${c.error}`);
         task.commentId = c.data.id;
-        audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: `For ${successor.name}` }));
+        audit.push(entry(exec, 'item.comment', key, true, { ...(task.url ? { url: task.url } : {}), detail: `For ${successor.name}` }, 'posted'));
       }
     }
     task.status = 'done';

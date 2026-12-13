@@ -635,6 +635,13 @@ Two minor deploys to development (9.14.0, then 9.15.0 to fix the links; see Surp
   - His own handoff: 15 work items reassigned to 4 people, 15 comments, the Handoff work item (PHX2-25) and the handover page created, and the results written back.
   - No failures. 12.9 s from start to done.
   - But the Handoff work item's link opened `https://api.atlassian.com/browse/PHX2-25` (404); see Surprises.
+- **Development re-run check (9.15.0, Ansh, checked in `forge logs`):**
+  - It found PHX2-25 again (same key; a new one would have been PHX2-26). It updated the one page, which had a single create in the whole log.
+  - No reassignments on the re-run: all 15 were seen as already with their new owners.
+  - A comment step for each of the 15, all ok. No `quietRejected` event, so any comment update was accepted with `notifyUsers=false`.
+  - The work item and the page had `site: true` at every step.
+  - Not provable from these logs: whether each comment was kept or updated rather than posted again. The log line didn't say, though the activity log does. From 9.16.0, `handoff.audit` carries `how` (created, found, posted, kept or updated).
+  - In `handoff.run.done` after a re-run, `ms` counts from the first run's start.
 - **Still to check on the site:** Ansh to look at:
   - the reassignments;
   - how the comments look in Jira;
