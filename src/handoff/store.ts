@@ -9,6 +9,7 @@ import kvs, { Sort } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { splitChunks, type GatheredContext, type HandoffRecord, type Pack } from '../core/handoff';
+import { emptyReview, type Review } from '../core/review';
 
 const ENTITY = 'handoff';
 /** base64 is ASCII, so 180k characters stay well under the 240 KiB value limit. */
@@ -62,3 +63,8 @@ export const putContext = (id: string, ctx: GatheredContext) => putBlob(contextK
 export const getContext = (id: string) => getBlob<GatheredContext>(contextKey(id));
 export const putPack = (id: string, pack: Pack) => putBlob(packKey(id), pack);
 export const getPack = (id: string) => getBlob<Pack>(packKey(id));
+
+/** The reviewer's choices: small (only changes from the defaults), so one plain key. */
+const reviewKey = (id: string) => `handoff-review:${id}`;
+export const getReview = async (id: string): Promise<Review> => ((await kvs.get<Review>(reviewKey(id))) as Review | undefined) ?? emptyReview();
+export const putReview = (id: string, review: Review) => kvs.set(reviewKey(id), review);

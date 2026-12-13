@@ -11,7 +11,7 @@ import { DECLARED_GRAPH_SCOPES } from '../graph/scopes';
 import { runDiagnostics } from '../diagnostics/run';
 import { isAccountId } from '../core/jiraParse';
 import { isIsoDate, isReason } from '../core/handoff';
-import { getHandoff, listHandoffs, NotFound, runNextStep as runNextHandoffStep, startHandoff } from '../handoff/build';
+import { getHandoff, listHandoffs, NotFound, runNextStep as runNextHandoffStep, saveReview, startHandoff } from '../handoff/build';
 import { bulkUsers, getMyself, searchUsers } from '../jira/rest';
 import { getDemoWorkspace, removeDemoWorkspace, runNextStep } from '../seed/demoWorkspace';
 import type { Defs, QueryStat, RawContextResult } from '../shared/defs';
@@ -98,6 +98,17 @@ export const handler = makeResolver<Defs>({
   async listHandoffs({ context }) {
     if (!context.accountId) return { error: 'No signed-in user in this context.' };
     return { handoffs: await listHandoffs(context.accountId) };
+  },
+
+  async getMe({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    const me = await getMyself();
+    return me.ok ? { accountId: me.data.accountId, name: me.data.displayName } : { error: `Couldn't look you up in Jira (${me.status}).` };
+  },
+
+  async saveReview({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => saveReview(context.accountId, String(payload?.id ?? ''), { items: payload?.items, decisions: payload?.decisions }));
   },
 
   async getRawContext({ payload, context }) {

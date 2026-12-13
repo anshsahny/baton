@@ -2,12 +2,14 @@
 // Types only: no runtime imports, so both sides can import it.
 
 import type { CheckStatus, DiagnosticCheck } from '../core/diagnostics';
+import type { ItemChange, DecisionChange, Review } from '../core/review';
 import type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine } from '../core/handoff';
 import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
 
 export type { CheckStatus, DiagnosticCheck };
+export type { ItemChange, DecisionChange, Review };
 export type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine };
 
 export interface HandoffView {
@@ -24,6 +26,8 @@ export interface HandoffView {
   failure?: string;
   /** Only from getHandoff, once the status is `ready`. */
   pack?: Pack;
+  /** The reviewer's changes from Baton's defaults (see src/core/review.ts). */
+  review?: Review;
 }
 
 export interface AppInfo {
@@ -134,6 +138,10 @@ export type Defs = {
   handoffStep: (args: { id: string }) => HandoffView | ResolverError;
   getHandoff: (args: { id: string }) => HandoffView | ResolverError;
   listHandoffs: () => { handoffs: HandoffView[] } | ResolverError;
+  /** The signed-in user (the wizard's default person). */
+  getMe: () => Person | ResolverError;
+  /** Saves include/successor changes on a ready pack; returns the whole review. */
+  saveReview: (args: { id: string; items?: ItemChange[]; decisions?: DecisionChange[] }) => { review: Review } | ResolverError;
   /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */
   devSnapshotSchema: () => DumpResult;
   /** Dev: logs the raw first page (5 nodes) of every person query, for scrubbed test fixtures. */

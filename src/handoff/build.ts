@@ -7,15 +7,16 @@ import { forgeLlm } from '../ai/forgeLlm';
 import { newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
 import { describeLlmError } from '../core/llm';
 import { buildPack, packDigest } from '../core/pack';
+import { applyReviewChanges, effectiveReview, type Review } from '../core/review';
 import type { HandoffView } from '../shared/defs';
 import { emptyContext, runGatherStep } from './gather';
-import { getContext, getPack, getRecord, listRecords, newHandoffId, putContext, putPack, putRecord } from './store';
+import { getContext, getPack, getRecord, getReview, listRecords, newHandoffId, putContext, putPack, putRecord, putReview } from './store';
 
 const queue = new Queue({ key: 'baton-jobs' });
 
 export class NotFound extends Error {}
 
-function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack']): HandoffView {
+function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack'], review?: Review): HandoffView {
   return {
     id,
     subject: { accountId: rec.subjectId, name: rec.subjectName },
@@ -28,6 +29,7 @@ function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack']): Hando
     ...(rec.summary ? { summary: rec.summary } : {}),
     ...(rec.error ? { failure: rec.error } : {}),
     ...(pack ? { pack } : {}),
+    ...(review ? { review } : {}),
   };
 }
 
@@ -85,8 +87,23 @@ export async function runNextStep(viewer: string, id: string, digest = false): P
 
 export async function getHandoff(viewer: string, id: string): Promise<HandoffView> {
   const rec = await ownRecord(viewer, id);
-  const pack = rec.status === 'ready' ? await getPack(id) : undefined;
-  return view(id, rec, pack && upgradePack(pack));
+  if (rec.status !== 'ready') return view(id, rec);
+  const [pack, review] = await Promise.all([getPack(id), getReview(id)]);
+  return pack ? view(id, rec, upgradePack(pack), review) : view(id, rec);
+}
+
+/** Saves the reviewer's include/successor choices. Only the creator can review, and only a ready pack. */
+export async function saveReview(viewer: string, id: string, changes: { items?: unknown; decisions?: unknown }): Promise<{ review: Review } | { error: string }> {
+  const rec = await ownRecord(viewer, id);
+  if (rec.status !== 'ready') return { error: 'This pack is not ready yet.' };
+  const [pack, review] = await Promise.all([getPack(id), getReview(id)]);
+  if (!pack) return { error: "This pack's data is missing. Rebuild it." };
+  const result = applyReviewChanges(pack, review, changes, new Date());
+  if ('error' in result) return result;
+  await putReview(id, result.review);
+  const t = effectiveReview(pack, result.review).totals;
+  console.log(JSON.stringify({ event: 'handoff.review', id, items: Array.isArray(changes.items) ? changes.items.length : 0, decisions: Array.isArray(changes.decisions) ? changes.decisions.length : 0, totals: t }));
+  return result;
 }
 
 export async function listHandoffs(viewer: string): Promise<HandoffView[]> {
