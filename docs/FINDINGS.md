@@ -556,7 +556,27 @@ One minor deploy to development (9.12.0). No manifest change: the new resolvers 
   - picking and searching for a successor;
   - including and leaving out items and decisions;
   - a failed save, which puts the screen back to what was saved and says so.
-- **On the demo site:** Ansh's first try crashed when the date picker's calendar opened (see Surprises); fixed and redeployed. Rest of the check pending.
+- **On the demo site (9.13.0, Ansh, from the UI, checked in `forge logs`):**
+  - His first try crashed when the date picker's calendar opened (see Surprises). After the fix, he went through the walkthrough for his own handoff (wizard, live progress, review, reload, dark mode) and reported that everything worked.
+  - Gather: the 5 steps took 7.0 s of work (9.1 s wall clock). The pack was ready 12 s after the start: 15 open work items, 20 commitments, 11 risks (6 high).
+  - AI: the summary and decisions arrived 9 s later (2 calls, about $0.021).
+    - 10 decisions were found in 25 of his comments.
+    - 2 quotes not in their source and 1 unknown document were dropped.
+    - All 6 self-test fakes were dropped and none leaked.
+  - Review: all 12 saves succeeded. In order:
+    - 3 successor picks, then 1 clear, then the same item set again;
+    - 1 item off and on, twice;
+    - "include all" off (0 of 15) and on;
+    - 1 decision off and on.
+
+    The totals logged after each save follow those steps.
+  - `userCreatedContent` failed again after its one retry (the known "In evaluation not implemented yet" error), so Knowledge owned was marked incomplete and no pages were read for decisions.
+  - **Not tested:** whether someone who has never seen Baton can do this unguided (Ansh followed a checklist); keyboard-only use on the site; another person's handoff.
+- **The two labels Ansh didn't see only appear in some cases (from the code; the logs don't record who was picked):**
+  - "Suggested by Baton" is the small group heading at the top of a picker's list before you type. After typing, it only stays above suggested people whose names match.
+  - "Chosen by you" replaces the confidence and reasons only when the person picked is not one of Baton's suggestions for that item.
+  - He saw reasons after each pick, which fits picking people Baton had suggested.
+  - About 10 people were looked up as possible successors, so on this demo site most people are a suggestion for most items.
 - **In a production build of the preview:** the calendar, the successor picker, the tooltip and the whole flow, after the fix.
 
 ### Surprises
