@@ -50,3 +50,52 @@ export const addComment = (key: string, body: unknown) => call<{ id: string }>(r
 
 /** Write: approved UI flows only. */
 export const createIssue = (fields: Record<string, unknown>) => call<{ id: string; key: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+
+// ---- Demo workspace (Setup tab, explicit user action) and diagnostics ----
+
+export interface JiraProject {
+  id: string;
+  key: string;
+  name: string;
+  issueTypes?: Array<{ id: string; name: string; subtask?: boolean; hierarchyLevel?: number }>;
+}
+
+/** 404 → ok with null, so "doesn't exist" isn't an error. */
+export async function getProject(keyOrId: string): Promise<RestResult<JiraProject | null>> {
+  const r = await call<JiraProject>(route`/rest/api/3/project/${keyOrId}`);
+  if (!r.ok && r.status === 404) return { ok: true, status: 404, data: null };
+  return r;
+}
+
+/** Scope: write:project:jira. Needs the Administer Jira global permission. */
+export const createProject = (body: { key: string; name: string; description: string; leadAccountId: string }) =>
+  call<{ id: number; key: string }>(route`/rest/api/3/project`, {
+    method: 'POST',
+    body: { ...body, projectTypeKey: 'software', projectTemplateKey: 'com.pyxis.greenhopper.jira:gh-simplified-scrum-classic', assigneeType: 'UNASSIGNED' },
+  });
+
+/** Scope: delete:project:jira. `enableUndo` puts the project in the Jira recycle bin (restorable). */
+export const deleteProject = (id: string) => call<null>(route`/rest/api/3/project/${id}?enableUndo=${'true'}`, { method: 'DELETE' }, [200, 202, 204]);
+
+export const createMetaFields = (projectId: string, issueTypeId: string) =>
+  call<{ fields?: Array<Record<string, unknown>>; results?: Array<Record<string, unknown>> }>(route`/rest/api/3/issue/createmeta/${projectId}/issuetypes/${issueTypeId}?maxResults=${100}`);
+
+/** Up to 50 issues per call. Partial failures come back as `errors[].failedElementNumber`. */
+export const bulkCreateIssues = (issueUpdates: Array<{ fields: Record<string, unknown> }>) => call<unknown>(route`/rest/api/3/issue/bulk`, { method: 'POST', body: { issueUpdates } });
+
+export const assignableUsers = (projectKey: string) => call<JiraUser[]>(route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=${50}`);
+
+/** `from` blocks `to` for a "Blocks" link. */
+export const createIssueLink = (type: string, fromKey: string, toKey: string) =>
+  call<null>(route`/rest/api/3/issueLink`, { method: 'POST', body: { type: { name: type }, outwardIssue: { key: fromKey }, inwardIssue: { key: toKey } } });
+
+export const getTransitions = (key: string) =>
+  call<{ transitions: Array<{ id: string; name?: string; to?: { name?: string; statusCategory?: { key?: string } } }> }>(route`/rest/api/3/issue/${key}/transitions`);
+
+export const transitionIssue = (key: string, transitionId: string) => call<null>(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: { transition: { id: transitionId } } });
+
+export async function hasGlobalPermission(permission: string): Promise<RestResult<boolean>> {
+  const r = await call<{ permissions: Record<string, { havePermission?: boolean }> }>(route`/rest/api/3/mypermissions?permissions=${permission}`);
+  if (!r.ok) return r;
+  return { ...r, data: r.data.permissions?.[permission]?.havePermission === true };
+}

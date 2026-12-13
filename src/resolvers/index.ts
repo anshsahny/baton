@@ -8,7 +8,9 @@ import { requestGraph, runCuratedQuery } from '../graph/client';
 import { SCHEMA_SNAPSHOT_QUERY } from '../graph/introspection';
 import { buildQueryText, PERSON_QUERIES, queryVariables, requiredScopes, userAri } from '../graph/queries';
 import { DECLARED_GRAPH_SCOPES } from '../graph/scopes';
+import { runDiagnostics } from '../diagnostics/run';
 import { getMyself, searchUsers } from '../jira/rest';
+import { getDemoWorkspace, removeDemoWorkspace, runNextStep } from '../seed/demoWorkspace';
 import type { Defs, QueryStat, RawContextResult } from '../shared/defs';
 
 type Ctx = Request['context'];
@@ -34,6 +36,26 @@ async function resolveSubject(context: Ctx, person?: string): Promise<RawContext
 export const handler = makeResolver<Defs>({
   getAppInfo({ context }) {
     return { environmentType: String(context.environmentType ?? 'UNKNOWN'), devTools: devToolsAllowed(context), cloudId: context.cloudId };
+  },
+
+  getDemoWorkspace({ context }) {
+    return getDemoWorkspace(String(context.accountId ?? ''));
+  },
+
+  async seedDemoStep({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return runNextStep(context.accountId, payload?.includeTeammates !== false);
+  },
+
+  async removeDemoWorkspace({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return removeDemoWorkspace(context.accountId);
+  },
+
+  async runDiagnostics({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    const me = await getMyself();
+    return runDiagnostics(context.accountId, me.ok ? me.data.displayName : 'You', String(context.environmentType ?? 'UNKNOWN'));
   },
 
   async getRawContext({ payload, context }) {

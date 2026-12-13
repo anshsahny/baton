@@ -1,18 +1,17 @@
 import Heading from '@atlaskit/heading';
-import { Stack, Text } from '@atlaskit/primitives';
-import SectionMessage from '@atlaskit/section-message';
+import { Stack } from '@atlaskit/primitives';
+import { useState } from 'react';
 import type { AppInfo } from '../../../../src/shared/defs';
+import { DemoWorkspace } from '../components/DemoWorkspace';
+import { Diagnostics } from '../components/Diagnostics';
 
-export function SetupView({ info }: { info: AppInfo }) {
+export function SetupView(_props: { info: AppInfo }) {
+  const [refreshKey, setRefreshKey] = useState(0);
   return (
-    <Stack space="space.200">
+    <Stack space="space.400">
       <Heading size="medium">Setup</Heading>
-      <SectionMessage appearance="information" title="Diagnostics are coming next">
-        <Text as="p">Baton will check here that every Teamwork Graph permission it needs is granted, and that it is connected to Confluence.</Text>
-      </SectionMessage>
-      <Text as="p" color="color.text.subtle">
-        Environment: {info.environmentType}
-      </Text>
+      <DemoWorkspace onChanged={() => setRefreshKey((k) => k + 1)} />
+      <Diagnostics refreshKey={refreshKey} />
     </Stack>
   );
 }

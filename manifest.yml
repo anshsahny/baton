@@ -184,6 +184,17 @@ permissions:
     - read:space:confluence
     - read:page:confluence
     - write:page:confluence
+    # Demo workspace (Setup tab, explicit click). Granular instead of classic manage:jira-configuration,
+    # so the app can create/delete projects but not change other Jira settings. Still needs the user
+    # to be a Jira admin, because every call runs as the user.
+    - read:project:jira
+    - write:project:jira
+    - delete:project:jira
+    # Demo Confluence space: create it, and delete it only when it holds nothing but Baton's pages
+    # (v1 DELETE /wiki/rest/api/space/{key} also needs read:content.metadata)
+    - write:space:confluence
+    - delete:space:confluence
+    - read:content.metadata:confluence
   content:
     # Atlaskit components inject runtime styles
     styles:

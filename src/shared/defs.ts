@@ -1,8 +1,12 @@
 // Resolver contract shared by the backend (makeResolver) and the Custom UI (typed invoke).
 // Types only: no runtime imports, so both sides can import it.
 
+import type { CheckStatus, DiagnosticCheck } from '../core/diagnostics';
 import type { ResultDiagnosis } from '../core/scopeCheck';
+import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
+
+export type { CheckStatus, DiagnosticCheck };
 
 export interface AppInfo {
   environmentType: string;
@@ -50,8 +54,60 @@ export interface DumpResult {
   error?: string;
 }
 
+export interface DemoStepView {
+  id: StepId;
+  label: string;
+  status: 'pending' | 'done' | 'skipped' | 'failed';
+  detail?: string;
+  ms?: number;
+}
+
+export interface DemoView {
+  status: 'none' | 'creating' | 'complete';
+  project?: { key: string };
+  space?: { key: string };
+  steps: DemoStepView[];
+  progress: SeedProgress;
+  /** Display names of the teammates some work was assigned to (empty = solo mode). */
+  teammates: string[];
+  startedAt?: string;
+  finishedAt?: string;
+  /** Sum of the steps' server time. */
+  activeMs: number;
+  /** Set when someone else created the workspace: only they can continue or remove it. */
+  ownedByOther?: boolean;
+}
+
+export interface DemoStepResult {
+  done: boolean;
+  ran: ({ step: StepId } & Omit<DemoStepView, 'id' | 'label'>) | null;
+  /** Another create or remove is running. */
+  busy?: boolean;
+  view: DemoView;
+}
+
+export interface DemoRemoveResult {
+  ok: boolean;
+  busy?: boolean;
+  results: string[];
+}
+
+export interface DiagnosticsResult {
+  user: string;
+  environment: string;
+  checks: DiagnosticCheck[];
+  overall: { status: CheckStatus; counts: Record<CheckStatus, number> };
+  ranAt: string;
+  totalMs: number;
+}
+
 export type Defs = {
   getAppInfo: () => AppInfo;
+  getDemoWorkspace: () => DemoView;
+  /** Runs the next unfinished step of "Create demo workspace". Call until `done`. */
+  seedDemoStep: (args: { includeTeammates?: boolean }) => DemoStepResult | ResolverError;
+  removeDemoWorkspace: () => DemoRemoveResult | ResolverError;
+  runDiagnostics: () => DiagnosticsResult | ResolverError;
   getRawContext: (args: { person?: string }) => RawContextResult | ResolverError;
   /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */
   devSnapshotSchema: () => DumpResult;

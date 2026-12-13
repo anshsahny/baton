@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "project": {
+    "key": "PHX",
+    "name": "Phoenix Payments",
+    "description": "Demo workspace created by Baton: a payments team's card retries, payout reconciliation, a second payment provider and PCI work."
+  },
+  "space": {
+    "key": "PHX",
+    "name": "Phoenix Payments",
+    "description": "Demo workspace created by Baton: decision records, runbooks and onboarding for the Phoenix Payments team."
+  },
+  "issues": [
+    { "id": "E1", "type": "Epic", "summary": "Card payment retries", "description": "Recover soft-declined card payments with a safe, bounded retry policy.", "assignee": "me", "status": "In Progress" },
+    { "id": "E2", "type": "Epic", "summary": "Payout reconciliation", "description": "Match every payout we send with the provider's settlement file and flag what doesn't match.", "assignee": "me", "status": "In Progress" },
+    { "id": "E3", "type": "Epic", "summary": "NovaPay as a second payment provider", "description": "Add NovaPay so we can split traffic and fail over when the primary provider has an outage.", "assignee": "teammate:0", "status": "To Do" },
+    { "id": "E4", "type": "Epic", "summary": "PCI DSS 4.0 readiness", "description": "Close the gaps found in the PCI DSS 4.0 pre-assessment before the March audit.", "assignee": "me", "status": "In Progress" },
+
+    { "id": "S1", "type": "Story", "parent": "E1", "summary": "Retry soft-declined card payments with backoff", "description": "Soft declines (insufficient funds, issuer unavailable) are retried by a background worker on a fixed schedule.", "assignee": "me", "status": "In Progress", "priority": "High", "dueInDays": 6 },
+    { "id": "S2", "type": "Story", "parent": "E1", "summary": "Add idempotency keys to the charge endpoint", "description": "Clients send an Idempotency-Key header; repeated requests with the same key return the original result.", "assignee": "teammate:1", "status": "Done", "priority": "High" },
+    { "id": "S3", "type": "Bug", "parent": "E1", "summary": "Retries fire twice when the webhook times out", "description": "When the provider webhook times out we enqueue a retry even if the charge already succeeded. Seen 14 times last week.", "assignee": "me", "status": "In Progress", "priority": "Highest", "dueInDays": 2 },
+    { "id": "S4", "type": "Task", "parent": "E1", "summary": "Dashboard for retry success rate by issuer", "description": "Show recovered vs failed retries per issuer and decline code.", "assignee": "teammate:2", "status": "To Do", "priority": "Medium" },
+    { "id": "S5", "type": "Story", "parent": "E1", "summary": "Stop retrying hard declines", "description": "Never retry do-not-honor, lost card or stolen card declines.", "assignee": "me", "status": "To Do", "priority": "High", "dueInDays": 10 },
+
+    { "id": "S6", "type": "Story", "parent": "E2", "summary": "Nightly payout reconciliation job", "description": "Compare our payout ledger with the provider settlement file every night and report mismatches.", "assignee": "me", "status": "In Progress", "priority": "High", "dueInDays": 4 },
+    { "id": "S7", "type": "Bug", "parent": "E2", "summary": "Reconciliation flags FX rounding differences as mismatches", "description": "Cross-currency payouts differ by fractions of a cent and show up as mismatches.", "assignee": "me", "status": "To Do", "priority": "Medium" },
+    { "id": "S8", "type": "Task", "parent": "E2", "summary": "Runbook for payout reconciliation failures", "description": "Write the on-call runbook for a failed or partial reconciliation run.", "assignee": "me", "status": "Done", "priority": "Medium" },
+    { "id": "S9", "type": "Story", "parent": "E2", "summary": "Alert finance when unmatched payouts exceed $10k", "description": "Send a daily alert to finance when the unmatched total passes the threshold.", "assignee": "teammate:0", "status": "To Do", "priority": "Medium", "dueInDays": 14 },
+    { "id": "S10", "type": "Bug", "parent": "E2", "summary": "Duplicate payouts after the 18 November provider outage", "description": "37 payouts were sent twice when the provider replayed requests after the outage.", "assignee": "me", "status": "Done", "priority": "Highest" },
+
+    { "id": "S11", "type": "Story", "parent": "E3", "summary": "NovaPay sandbox account and credentials", "description": "Set up the NovaPay sandbox and store credentials in the vault.", "assignee": "teammate:0", "status": "Done", "priority": "Medium" },
+    { "id": "S12", "type": "Story", "parent": "E3", "summary": "Route 10% of EUR card traffic to NovaPay", "description": "Weighted routing by currency, behind a feature flag.", "assignee": "teammate:0", "status": "To Do", "priority": "High", "dueInDays": 21 },
+    { "id": "S13", "type": "Task", "parent": "E3", "summary": "Map NovaPay decline codes to our retry categories", "description": "Every NovaPay decline code needs a soft, hard or unknown category so the retry worker handles it correctly.", "assignee": "me", "status": "To Do", "priority": "High", "dueInDays": 9 },
+    { "id": "S14", "type": "Story", "parent": "E3", "summary": "Fail over to NovaPay when the primary error rate passes 5%", "description": "Automatic failover with a cool-down, so a provider outage doesn't stop card payments.", "assignee": "me", "status": "To Do", "priority": "High" },
+    { "id": "S15", "type": "Task", "parent": "E3", "summary": "Load test the NovaPay adapter at 200 TPS", "description": "Confirm latency and error rates at peak traffic before routing real payments.", "assignee": "teammate:2", "status": "To Do", "priority": "Medium" },
+
+    { "id": "S16", "type": "Task", "parent": "E4", "summary": "Scope the cardholder data environment", "description": "Document which systems store, process or transmit card data for the PCI DSS 4.0 assessment.", "assignee": "me", "status": "In Progress", "priority": "High", "dueInDays": 12 },
+    { "id": "S17", "type": "Story", "parent": "E4", "summary": "Remove card numbers from application logs", "description": "No full card number (PAN) may appear in any log.", "assignee": "teammate:1", "status": "In Progress", "priority": "Highest", "dueInDays": 3 },
+    { "id": "S18", "type": "Task", "parent": "E4", "summary": "Quarterly access review for production payment systems", "description": "Review who can reach production payment databases and remove access nobody needs.", "assignee": "me", "status": "To Do", "priority": "High", "dueInDays": 5 },
+    { "id": "S19", "type": "Story", "parent": "E4", "summary": "Rotate webhook signing secrets every 90 days", "description": "Automate rotation with an overlap window so in-flight webhooks still verify.", "assignee": "me", "status": "To Do", "priority": "Medium" },
+    { "id": "S20", "type": "Bug", "parent": "E4", "summary": "Payment service accepts TLS 1.1 connections", "description": "The external load balancer still negotiates TLS 1.1.", "assignee": "teammate:1", "status": "To Do", "priority": "High" }
+  ],
+  "links": [
+    { "id": "L1", "type": "Blocks", "from": "S2", "to": "S1" },
+    { "id": "L2", "type": "Blocks", "from": "S3", "to": "S1" },
+    { "id": "L3", "type": "Blocks", "from": "S13", "to": "S14" },
+    { "id": "L4", "type": "Blocks", "from": "S11", "to": "S12" },
+    { "id": "L5", "type": "Blocks", "from": "S16", "to": "S18" },
+    { "id": "L6", "type": "Blocks", "from": "S6", "to": "S9" }
+  ],
+  "comments": [
+    { "id": "C1", "issue": "S1", "decision": true, "body": "Decision: we cap retries at three attempts, after 1 minute, 10 minutes and 1 hour. Issuer data from October shows recovery drops under 2% after the third try, and every extra attempt adds to our chargeback ratio." },
+    { "id": "C2", "issue": "S1", "body": "The retry worker is merged behind the retries.enabled flag. Turning it on for 5% of EUR traffic on Thursday." },
+    { "id": "C3", "issue": "S1", "body": "Early numbers from the 5% cohort: 11% of soft declines recovered on the first retry." },
+    { "id": "C4", "issue": "S3", "decision": true, "body": "Root cause: the webhook handler re-enqueues on timeout even when the charge already succeeded. We'll dedupe on the idempotency key before enqueuing; it's the smallest safe fix and doesn't need a schema change." },
+    { "id": "C5", "issue": "S3", "body": "Fix is in review. It needs one more reviewer from the platform team." },
+    { "id": "C6", "issue": "S5", "decision": true, "body": "Agreed with the risk team: do-not-honor, lost card and stolen card declines are never retried, because retrying them looks like card testing to issuers." },
+    { "id": "C7", "issue": "S2", "decision": true, "body": "We keep idempotency keys for 24 hours. That covers our longest retry window with room to spare, and storage stays small." },
+    { "id": "C8", "issue": "S6", "decision": true, "body": "The job now runs at 02:00 UTC, after the provider's settlement file lands. Running it earlier missed about 4% of payouts." },
+    { "id": "C9", "issue": "S6", "body": "Moved the matching rules into their own module so finance can review them." },
+    { "id": "C10", "issue": "S7", "decision": true, "body": "Going with a tolerance of 0.01 in the payout currency for FX rounding. Finance signed off, since anything smaller is noise from the provider's rounding." },
+    { "id": "C11", "issue": "S7", "body": "Repro: payout 88213, GBP to EUR, off by 0.004." },
+    { "id": "C12", "issue": "S8", "body": "The runbook is in the Phoenix Payments space. Please read it before your first on-call shift." },
+    { "id": "C13", "issue": "S9", "body": "Waiting on finance to confirm who should receive the alert." },
+    { "id": "C14", "issue": "S10", "body": "Postmortem done. Every payout request now carries an idempotency key and the provider rejects duplicates." },
+    { "id": "C15", "issue": "S10", "body": "Refunded the 37 duplicate payouts; finance closed the ticket on their side." },
+    { "id": "C16", "issue": "S11", "body": "Sandbox credentials are in the vault under payments/novapay/sandbox." },
+    { "id": "C17", "issue": "S12", "decision": true, "body": "We'll start NovaPay with EUR cards only, because their approval rate for GBP cards was 3 points lower in the pilot." },
+    { "id": "C18", "issue": "S13", "body": "NovaPay returns 46 decline codes and about half map cleanly to ours. I'll share the mapping sheet." },
+    { "id": "C19", "issue": "S14", "body": "Open question: should failover be automatic or need on-call approval? Leaning automatic with a 10-minute cool-down." },
+    { "id": "C20", "issue": "S15", "body": "The load test environment is booked for the week of the 5th." },
+    { "id": "C21", "issue": "S16", "decision": true, "body": "Decision: card tokenisation stays with the payment provider, so our services never store full card numbers and the cardholder data environment shrinks to the checkout service and the vault." },
+    { "id": "C22", "issue": "S17", "body": "Found partial card numbers in the retry worker's debug logs. Masking everything but the last four digits." },
+    { "id": "C23", "issue": "S17", "body": "Masking is deployed; the log scan shows no full card numbers in the last 7 days." },
+    { "id": "C24", "issue": "S18", "body": "The last review found two former contractors with read access to the payouts database. Access removed." },
+    { "id": "C25", "issue": "S20", "body": "TLS 1.1 is off in staging. The production change is scheduled with the platform team." }
+  ],
+  "pages": [
+    {
+      "id": "P1",
+      "title": "ADR-001: Retry policy for soft-declined card payments",
+      "body": "<h2>Status</h2><p>Accepted</p><h2>Context</h2><p>About 6% of card payments fail with soft declines such as insufficient funds or issuer unavailable. Many succeed if tried again later, but every retry costs a provider fee and counts towards our chargeback and fraud ratios.</p><h2>Decision</h2><p>We retry soft declines at most three times, after 1 minute, 10 minutes and 1 hour. Hard declines (do-not-honor, lost card, stolen card) are never retried. Retries reuse the original idempotency key so a retry can never charge twice.</p><h2>Rationale</h2><p>Issuer data from October shows recovery falls below 2% after the third attempt, while card-testing alerts rise with each extra attempt.</p><h2>Consequences</h2><ul><li>The retry worker owns the schedule; the checkout service only records the first decline.</li><li>Decline codes from every provider must be mapped to soft, hard or unknown. Unknown codes are not retried.</li></ul>"
+    },
+    {
+      "id": "P2",
+      "title": "ADR-002: Idempotency keys for charges and payouts",
+      "body": "<h2>Status</h2><p>Accepted</p><h2>Context</h2><p>The duplicate payouts on 18 November happened because the provider replayed requests after an outage and we had no way to recognise a repeat.</p><h2>Decision</h2><p>Every charge and payout request carries an idempotency key, generated by the caller and stored for 24 hours. A repeated request with the same key returns the original result instead of creating a new charge or payout.</p><h2>Rationale</h2><p>24 hours covers our longest retry window with room to spare, and keeps the key store small.</p><h2>Consequences</h2><ul><li>Clients must send the Idempotency-Key header; requests without it are rejected from 1 February.</li><li>The webhook handler dedupes on the same key before enqueuing work.</li></ul>"
+    },
+    {
+      "id": "P3",
+      "title": "ADR-003: NovaPay as a second payment provider",
+      "body": "<h2>Status</h2><p>Accepted</p><h2>Context</h2><p>Our only payment provider had two outages this quarter, and each one stopped card payments for over 40 minutes.</p><h2>Decision</h2><p>We add NovaPay as a second provider. We start by routing 10% of EUR card traffic to NovaPay, and fail over to it automatically when the primary provider's error rate passes 5% for two minutes.</p><h2>Rationale</h2><p>NovaPay matched our primary provider on EUR approval rates in the pilot, but was 3 points lower for GBP cards, so GBP stays on the primary provider for now.</p><h2>Consequences</h2><ul><li>Decline codes need a mapping for NovaPay before any traffic moves.</li><li>Reconciliation must handle two settlement files.</li></ul>"
+    },
+    {
+      "id": "P4",
+      "title": "Runbook: payout reconciliation failures",
+      "body": "<h2>When to use this</h2><p>The nightly reconciliation job pages on-call when it fails, or when unmatched payouts exceed the threshold.</p><h2>Steps</h2><ol><li>Check that the provider's settlement file arrived. The job runs at 02:00 UTC because the file usually lands by 01:30.</li><li>If the file is late, re-run the job from the admin console once it arrives. Do not run it on a partial file.</li><li>If mismatches are only FX rounding within 0.01 of the payout currency, they are expected and closed automatically.</li><li>For any other mismatch above $10k, open an incident and tell finance in the payments channel.</li></ol><h2>Contacts</h2><p>Payments tech lead first, then the finance operations lead.</p>"
+    },
+    {
+      "id": "P5",
+      "title": "Onboarding: Phoenix Payments team",
+      "body": "<h2>Welcome</h2><p>Phoenix Payments runs card payments, payouts and the integrations with our payment providers.</p><h2>Your first week</h2><ul><li>Read ADR-001, ADR-002 and ADR-003. They explain most of the design.</li><li>Shadow one on-call shift and read the reconciliation runbook.</li><li>Get access to the NovaPay sandbox and the payments dashboards.</li></ul><h2>Where things live</h2><ul><li>Work is tracked in the Phoenix Payments Jira space.</li><li>Decisions are recorded as ADRs in this space.</li><li>Secrets are in the vault under payments/.</li></ul>"
+    },
+    {
+      "id": "P6",
+      "title": "Payments API v2: charge and refund endpoints",
+      "body": "<h2>POST /v2/charges</h2><p>Creates a card charge. Requires the Idempotency-Key header. Returns 201 with the charge, or 200 with the original charge when the key was seen before.</p><h2>POST /v2/refunds</h2><p>Refunds all or part of a charge. Partial refunds are allowed up to the captured amount.</p><h2>Errors</h2><ul><li>402 card_declined, with decline_category set to soft, hard or unknown.</li><li>409 idempotency_conflict when the same key is reused with a different body.</li></ul><h2>Versioning</h2><p>v1 stays available until 30 June. New fields are added without a version change; removals need a new version.</p>"
+    },
+    {
+      "id": "P7",
+      "title": "Incident review: duplicate payouts on 18 November",
+      "body": "<h2>Summary</h2><p>After a 52-minute provider outage, the provider replayed queued payout requests and 37 payouts were sent twice, totalling $18,400.</p><h2>Root cause</h2><p>Payout requests had no idempotency key, so the provider could not tell a replay from a new payout.</p><h2>What we changed</h2><ul><li>Every payout request now carries an idempotency key (ADR-002).</li><li>The reconciliation job flags duplicate payouts on the same day.</li></ul><h2>Follow-up</h2><p>All 37 duplicates were recovered or refunded by 21 November.</p>"
+    },
+    {
+      "id": "P8",
+      "title": "On-call and team rituals",
+      "body": "<h2>On-call</h2><p>One engineer is on call each week, Monday to Monday. Handovers happen in the Monday stand-up with a written note in the payments channel.</p><h2>Rituals</h2><ul><li>Stand-up at 09:30 daily.</li><li>Decision review on Thursdays: anything that changes how money moves needs an ADR.</li><li>Monthly reconciliation review with finance.</li></ul><h2>Who to ask</h2><p>The payments tech lead owns the retry policy, reconciliation and the PCI scope.</p>"
+    }
+  ]
+}

@@ -21,14 +21,14 @@ export interface ConfluencePageBody {
   _links?: { webui?: string };
 }
 
-async function call<T>(path: ReturnType<typeof route>, init?: { method?: string; body?: unknown }): Promise<RestResult<T> & { rawText: string }> {
+async function call<T>(path: ReturnType<typeof route>, init?: { method?: string; body?: unknown }, okStatuses?: number[]): Promise<RestResult<T> & { rawText: string }> {
   const res = await api.asUser().requestConfluence(path, {
     method: init?.method ?? 'GET',
     headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
   const text = await res.text();
-  return { ...restResult<T>(res.status, text), rawText: text.slice(0, 300) };
+  return { ...restResult<T>(res.status, text, okStatuses), rawText: text.slice(0, 300) };
 }
 
 export async function checkConfluenceAccess(): Promise<{ access: ConfluenceAccess; status: number; message?: string }> {
@@ -43,6 +43,39 @@ export async function checkConfluenceAccess(): Promise<{ access: ConfluenceAcces
 export const listSpaces = (limit = 25) => call<{ results: ConfluenceSpace[] }>(route`/wiki/api/v2/spaces?limit=${limit}`);
 
 export const getPage = (id: string) => call<ConfluencePageBody>(route`/wiki/api/v2/pages/${id}?body-format=${'storage'}`);
+
+export const getSpaceByKey = async (key: string) => {
+  const r = await call<{ results: Array<ConfluenceSpace & { homepageId?: string }> }>(route`/wiki/api/v2/spaces?keys=${key}`);
+  return r.ok ? { ...r, data: r.data.results[0] ?? null } : r;
+};
+
+export const getSpace = (id: string) => call<ConfluenceSpace & { homepageId?: string }>(route`/wiki/api/v2/spaces/${id}`);
+
+/** Scope: write:space:confluence. Needs the "create spaces" permission. */
+export const createSpace = (args: { key: string; name: string; description: string }) =>
+  call<ConfluenceSpace & { homepageId?: string }>(route`/wiki/api/v2/spaces`, {
+    method: 'POST',
+    body: { key: args.key, name: args.name, description: { value: args.description, representation: 'plain' } },
+  });
+
+/** Pages in a space (first 250; the demo space has 9). */
+export const listSpacePages = async (spaceId: string) => {
+  const r = await call<{ results: Array<{ id: string | number; title: string }> }>(route`/wiki/api/v2/spaces/${spaceId}/pages?limit=${250}`);
+  return r.ok ? { ...r, data: r.data.results.map((p) => ({ id: String(p.id), title: p.title })) } : r;
+};
+
+export const listSpacePageIds = async (spaceId: string) => {
+  const r = await listSpacePages(spaceId);
+  return r.ok ? { ...r, data: r.data.map((p) => p.id) } : r;
+};
+
+export const spaceOperations = (spaceId: string) => call<{ operations: Array<{ operation: string; targetType: string }> }>(route`/wiki/api/v2/spaces/${spaceId}/operations`);
+
+/**
+ * Scopes: delete:space:confluence, read:content.metadata:confluence. PERMANENT: the v1 API skips the
+ * trash and runs as a long task. Only called after spaceSafeToDelete() and explicit confirmation.
+ */
+export const deleteSpacePermanently = (key: string) => call<unknown>(route`/wiki/rest/api/space/${key}`, { method: 'DELETE' }, [200, 202, 204]);
 
 /** Write: approved UI flows only. */
 export const createPage = (args: { spaceId: string; title: string; storageHtml: string; parentId?: string }) =>
