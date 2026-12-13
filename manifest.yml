@@ -5,9 +5,16 @@ modules:
       resolver:
         function: resolver
       title: Baton
+  consumer:
+    - key: spike-c-consumer
+      queue: spike-c
+      function: spike-c-function
   function:
     - key: resolver
       handler: index.handler
+    - key: spike-c-function
+      handler: consumer.handler
+      timeoutSeconds: 300
 resources:
   - key: main
     path: static/hello-world/build
@@ -26,6 +33,8 @@ permissions:
     - read:jira-work
     # Jira REST: Spike B creates 3 labelled test issues (button click only)
     - write:jira-work
+    # Forge KVS: Spike C consumer results
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

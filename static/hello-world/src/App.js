@@ -1,89 +1,36 @@
-// Phase 0 Spike A round 3 + Spike B (throwaway). Phase 1 replaces this with src/graph/client.ts.
-// On load: diagnoses why Jira work items come back empty, and re-checks any earlier Spike B issues.
-// Button: creates 3 labelled test issues (explicit click = approval) and polls the graph until they appear.
+// Phase 0 Spike C + Spike A follow-ups (throwaway). Phase 1 replaces this with src/graph/client.ts and a real UI.
+// All Teamwork Graph calls go through the resolver (Spike A showed the bridge path is incomplete).
+// On load: Spike C (async consumer as user), team members, pagination with real data, baseline for the follow-ups.
+// Button: two small Jira writes (explicit click = approval), then polls the graph until they show up.
 import React, { useEffect, useRef, useState } from 'react';
-import { invoke, requestTeamworkGraph, requestJira, view } from '@forge/bridge';
+import { invoke, requestJira, view } from '@forge/bridge';
 
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, '-');
-const op = (name) => `Baton_${name}`; // validated: [company>=3]_[operation>=4], max 100
-const SPIKE_LABEL = 'baton-spike';
-const SPIKE_PROJECT = 'PLAT';
-const POLL_MS = 20000;
-const POLL_MAX_MS = 20 * 60 * 1000;
+const op = (name) => `Baton_${name}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FRESH_ISSUE = 'PLAT-33510'; // created by Spike B, currently assigned to Ansh
+const SEEDED_ISSUE = 'MC-51'; // seeded, assigned to Alana Grant, not in the graph (Spike A)
 
-const isOk = (r) => !!r && !r.thrown && r.data != null && !(r.errors && r.errors.length);
-
-async function viaBridge(query, variables) {
-  const t = Date.now();
-  try {
-    const r = await requestTeamworkGraph(query, variables);
-    return { via: 'bridge', ms: Date.now() - t, data: r?.data ?? null, errors: r?.errors ?? null };
-  } catch (e) {
-    return { via: 'bridge', ms: Date.now() - t, thrown: String(e?.message || e) };
-  }
-}
-async function viaResolver(query, variables) {
+async function twg(query, variables) {
   const t = Date.now();
   try {
     const r = await invoke('twg', { query, variables });
-    return { via: 'resolver', ms: Date.now() - t, status: r.status, requestId: r.headers?.['atl-request-id'], data: r.body?.data ?? null, errors: r.body?.errors ?? null, raw: r.body?.raw };
+    const data = r.body?.data ?? null;
+    const errors = r.body?.errors ?? null;
+    return { ok: r.status === 200 && data != null && !(errors && errors.length), ms: Date.now() - t, requestId: r.headers?.['atl-request-id'], data, errors: errors && errors.map((e) => `${e.extensions?.classification || ''}: ${String(e.message).slice(0, 200)}`) };
   } catch (e) {
-    return { via: 'resolver', ms: Date.now() - t, thrown: String(e?.message || e) };
+    return { ok: false, ms: Date.now() - t, thrown: String(e?.message || e) };
   }
 }
+const edgesOf = (r, field) => r.data?.[field]?.edges || [];
+const nodesOf = (r, field) => edgesOf(r, field).map((e) => e?.node).filter(Boolean);
 
-const unwrap = (t) => {
-  while (t && (t.kind === 'NON_NULL' || t.kind === 'LIST')) t = t.ofType;
-  return t;
-};
-const TYPE_REF = 'kind name ofType { kind name ofType { kind name ofType { kind name } } }';
-const SCHEMA_QUERY = `query ${op('schemaTypes')} { __schema { types { name kind possibleTypes { name }
-  fields { name args { name defaultValue type { ${TYPE_REF} } } type { ${TYPE_REF} } } } } }`;
-const ID_FIELDS = ['id', 'key', 'summary', 'title', 'displayName', 'name', 'accountId'];
-
-// Scalar identity fields only (depth 0): avoids FieldsConflict across union members.
-function idSel(types, typeName) {
-  const T = types[typeName];
-  if (!T) return '__typename';
-  if (T.kind === 'UNION' || T.kind === 'INTERFACE') return `__typename ${(T.possibleTypes || []).map((p) => `... on ${p.name} { ${idSel(types, p.name)} }`).join(' ')}`;
-  const parts = ['__typename'];
-  for (const f of T.fields || []) {
-    const u = unwrap(f.type);
-    if (ID_FIELDS.includes(f.name) && u && (u.kind === 'SCALAR' || u.kind === 'ENUM') && !(f.args || []).length) parts.push(f.name);
-  }
-  return parts.join(' ');
-}
-function nodeTypeOf(types, field) {
-  const f = types.Query.fields.find((x) => x.name === field);
-  const conn = types[unwrap(f.type).name];
-  const edge = types[unwrap(conn.fields.find((x) => x.name === 'edges').type).name];
-  return unwrap(edge.fields.find((x) => x.name === 'node').type).name;
-}
-
-function collect(obj, out = []) {
-  if (Array.isArray(obj)) obj.forEach((x) => collect(x, out));
-  else if (obj && typeof obj === 'object') {
-    if (obj.__typename && typeof obj.id === 'string') out.push(obj);
-    Object.values(obj).forEach((v) => collect(v, out));
-  }
-  return out;
-}
-const errs = (r) => (r.errors ? [...new Set(r.errors.map((e) => `${e.extensions?.classification || ''}: ${String(e.message).slice(0, 200)}`))] : null);
-function brief(r, field) {
-  const conn = field && r.data ? r.data[field] : null;
-  const objs = collect(conn ?? r.data);
-  return { via: r.via, ok: isOk(r), ms: r.ms, requestId: r.requestId, count: conn?.edges ? conn.edges.length : undefined, hasNextPage: conn?.pageInfo?.hasNextPage, types: [...new Set(objs.map((o) => o.__typename))], ids: objs.map((o) => o.id), errors: errs(r), thrown: r.thrown, raw: r.raw };
-}
-
-async function jql(jqlText, fields, max) {
-  const res = await requestJira(`/rest/api/3/search/jql?jql=${encodeURIComponent(jqlText)}&fields=${fields}&maxResults=${max}`);
-  const j = await res.json();
-  return (j.issues || []).map((i) => ({ id: i.id, key: i.key, projectId: i.fields?.project?.id, projectKey: i.fields?.project?.key, updated: i.fields?.updated, created: i.fields?.created }));
-}
+const userConn = (field, args, sel) => `query ${op(field)}($u: ID!, $after: String) { ${field}(userId: $u, after: $after${args ? `, ${args}` : ''}) { edges { node { __typename ${sel} } } pageInfo { hasNextPage endCursor } } }`;
+const WI = '... on JiraWorkItem { id key }';
 
 export default function App() {
   const [steps, setSteps] = useState([]);
-  const [status, setStatus] = useState('running diagnostics…');
+  const [status, setStatus] = useState('running…');
   const [busy, setBusy] = useState(true);
   const env = useRef(null);
 
@@ -96,95 +43,96 @@ export default function App() {
     }
   };
 
-  // Is each issue visible in the graph, by each lookup method?
-  const presence = async (issues) => {
-    const { types, cloudId, selfAri } = env.current;
+  const jiraJson = async (path, init) => {
+    const res = await requestJira(path, init);
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  };
+
+  // Where do the two follow-up issues appear in the graph right now?
+  const followUpPresence = async () => {
+    const { cloudId, alanaAri, mcProjectId, fresh, seeded } = env.current;
     const ari = (id) => `ari:cloud:jira:${cloudId}:issue/${id}`;
-    const objT = unwrap(types.Query.fields.find((f) => f.name === 'objects').type).name;
-    const objQ = `query ${op('objectsLookup')}($ids: [ID!]!) { objects(ids: $ids) { ${idSel(types, objT)} } }`;
-    const o = await viaBridge(objQ, { ids: issues.map((i) => ari(i.id)) });
-    const objIds = new Set(collect(o.data).map((x) => x.id));
-    const userQ = (field, args) => `query ${op(`${field}Ids`)}($u: ID!) { ${field}(userId: $u, ${args}) { edges { node { ${idSel(types, nodeTypeOf(types, field))} } } pageInfo { hasNextPage } } }`;
-    const a = await viaBridge(userQ('atlassianUserAssignedJiraWorkItems', 'first: 25'), { u: selfAri });
-    const w = await viaBridge(userQ('atlassianUserWorkItems', 'first: 25, since: "P7D"'), { u: selfAri });
-    const sIds = new Set();
-    for (const pid of [...new Set(issues.map((i) => i.projectId))]) {
-      const s = await viaBridge(`query ${op('spaceItemsIds')}($s: ID!) { jiraSpaceWorkItems(spaceAri: $s, first: 25) { edges { node { ${idSel(types, nodeTypeOf(types, 'jiraSpaceWorkItems'))} } } } }`, { s: `ari:cloud:jira:${cloudId}:project/${pid}` });
-      collect(s.data).forEach((x) => sIds.add(x.id));
-    }
-    const aIds = new Set(collect(a.data).map((x) => x.id));
-    const wIds = new Set(collect(w.data).map((x) => x.id));
-    return issues.map((i) => ({ key: i.key, objects: objIds.has(ari(i.id)), assignedToSelf: aIds.has(ari(i.id)), workItemsSelf: wIds.has(ari(i.id)), spaceItems: sIds.has(ari(i.id)) }));
+    const alanaAssigned = await twg(userConn('atlassianUserAssignedJiraWorkItems', 'first: 25', WI), { u: alanaAri });
+    const mcSpace = await twg(`query ${op('spaceItems')}($s: ID!) { jiraSpaceWorkItems(spaceAri: $s, first: 25) { edges { node { __typename ${WI} } } } }`, { s: `ari:cloud:jira:${cloudId}:project/${mcProjectId}` });
+    const a = new Set(nodesOf(alanaAssigned, 'atlassianUserAssignedJiraWorkItems').map((n) => n.id));
+    const s = new Set(nodesOf(mcSpace, 'jiraSpaceWorkItems').map((n) => n.id));
+    return {
+      freshInAlanaAssigned: a.has(ari(fresh.id)),
+      seededInAlanaAssigned: a.has(ari(seeded.id)),
+      seededInMcSpace: s.has(ari(seeded.id)),
+      alanaAssignedCount: a.size,
+      mcSpaceCount: s.size,
+      errors: [alanaAssigned.errors, mcSpace.errors, alanaAssigned.thrown, mcSpace.thrown].filter(Boolean),
+    };
   };
 
   useEffect(() => {
     (async () => {
       const ctx = await view.getContext();
-      const sch = await viaBridge(SCHEMA_QUERY);
-      const types = Object.fromEntries((sch.data?.__schema?.types || []).map((t) => [t.name, t]));
-      env.current = { types, cloudId: ctx.cloudId, accountId: ctx.accountId, selfAri: `ari:cloud:identity::user/${ctx.accountId}` };
-      const { cloudId } = env.current;
-      const ari = (id) => `ari:cloud:jira:${cloudId}:issue/${id}`;
-      const qf = types.Query.fields.map((f) => f.name);
-      await add('schema', { ok: isOk(sch), queryFields: qf.length, hasJiraWorkItemField: qf.includes('jiraWorkItem'), objectsType: unwrap(types.Query.fields.find((f) => f.name === 'objects').type).name });
-
-      // 1. Known issues from Jira (ground truth): Alana's 5 most recently updated assigned issues
-      const people = await (await requestJira('/rest/api/3/users/search?maxResults=200')).json();
+      const people = (await jiraJson('/rest/api/3/users/search?maxResults=200')).body;
       const alana = people.find((u) => u.displayName === 'Alana Grant');
-      const sample = await jql(`assignee = "${alana.accountId}" ORDER BY updated DESC`, 'project,updated,created', 5);
-      await add('jira.sample', sample);
-      const ids = sample.map((i) => ari(i.id));
+      const fresh = (await jiraJson(`/rest/api/3/issue/${FRESH_ISSUE}?fields=assignee,project`)).body;
+      const seeded = (await jiraJson(`/rest/api/3/issue/${SEEDED_ISSUE}?fields=assignee,project,labels`)).body;
+      env.current = { cloudId: ctx.cloudId, selfAri: `ari:cloud:identity::user/${ctx.accountId}`, alanaId: alana.accountId, alanaAri: `ari:cloud:identity::user/${alana.accountId}`, mcProjectId: seeded.fields.project.id, fresh, seeded };
+      await add('setup', { fresh: { key: fresh.key, assignee: fresh.fields.assignee?.displayName }, seeded: { key: seeded.key, assignee: seeded.fields.assignee?.displayName, labels: seeded.fields.labels } });
 
-      // 2. Direct lookup by ARI (is the object in the graph at all?)
-      const objT = unwrap(types.Query.fields.find((f) => f.name === 'objects').type).name;
-      const objQ = `query ${op('objectsLookup')}($ids: [ID!]!) { objects(ids: $ids) { ${idSel(types, objT)} } }`;
-      await add('objects.lookup', { query: objQ, bridge: brief(await viaBridge(objQ, { ids })), resolver: brief(await viaResolver(objQ, { ids })) });
+      // Spike C: push an immediate and a 90 s delayed event; poll the consumer's results from KVS
+      setStatus('Spike C: waiting for the consumer (up to ~4 min)…');
+      const start = await invoke('spikeCStart', { runId: RUN_ID });
+      await add('spikeC.pushed', start);
 
-      // 3. Curated person queries for Alana, id-level selection, both paths
-      const u = `ari:cloud:identity::user/${alana.accountId}`;
-      const curated = {};
-      for (const [label, field, args] of [
-        ['assigned', 'atlassianUserAssignedJiraWorkItems', 'first: 25'],
-        ['workItemsAssigned10y', 'atlassianUserWorkItems', 'roles: [ASSIGNED], since: "P3650D", first: 25'],
-        ['workItemsAll90d', 'atlassianUserWorkItems', 'first: 25'],
-        ['reported', 'atlassianUserReportedJiraWorkItems', 'first: 25'],
-        ['workQuery', 'atlassianUserWorkQuery', 'first: 25'],
-        ['contentCreated10y', 'atlassianUserContent', 'roles: [CREATED], since: "P3650D", first: 25'],
-      ]) {
-        const q = `query ${op(`${field}Ids`)}($u: ID!) { ${field}(userId: $u, ${args}) { edges { node { ${idSel(types, nodeTypeOf(types, field))} } } pageInfo { hasNextPage } } }`;
-        curated[label] = { bridge: brief(await viaBridge(q, { u }), field), resolver: brief(await viaResolver(q, { u }), field) };
-        delete curated[label].bridge.ids;
-        delete curated[label].resolver.ids;
+      // Spike A follow-ups (read-only), while Spike C runs
+      const teams = await twg(userConn('atlassianUserInTeams', 'first: 25', '... on AtlassianTeam { id displayName }'), { u: env.current.selfAri });
+      const teamList = nodesOf(teams, 'atlassianUserInTeams');
+      const team = teamList[0];
+      const tm = {};
+      if (team) {
+        const members = await twg(`query ${op('teamMembers')}($t: ID!) { atlassianTeamMembers(teamAri: $t, first: 25) { edges { node { __typename ... on AtlassianUser { id name } } } pageInfo { hasNextPage } } }`, { t: team.id });
+        const spaces = await twg(`query ${op('teamSpaces')}($t: ID!) { spacesByAtlassianTeam(teamAri: $t, first: 25) { edges { node { __typename ... on JiraSpace { id key name } ... on ConfluenceSpace { id key name } } } } }`, { t: team.id });
+        Object.assign(tm, {
+          team: team.displayName,
+          teamsCount: teamList.length,
+          members: { ok: members.ok, count: edgesOf(members, 'atlassianTeamMembers').length, hasNextPage: members.data?.atlassianTeamMembers?.pageInfo?.hasNextPage, names: nodesOf(members, 'atlassianTeamMembers').map((n) => n.name).slice(0, 10), errors: members.errors },
+          spaces: { ok: spaces.ok, count: edgesOf(spaces, 'spacesByAtlassianTeam').length, sample: nodesOf(spaces, 'spacesByAtlassianTeam').slice(0, 5), errors: spaces.errors },
+        });
+      } else Object.assign(tm, { teams: teams.ok, errors: teams.errors });
+      await add('followup.teamMembers', tm);
+
+      const pageLoop = { pageSize: 10, pages: 0, items: 0, unique: 0, hasNextPageAtEnd: null, errors: null, ms: [] };
+      const seen = [];
+      let after = null;
+      while (pageLoop.pages < 30) {
+        const r = await twg(userConn('atlassianUserContent', 'roles: [CREATED], since: "P3650D", first: 10', '... on ConfluencePage { id } ... on ConfluenceBlogPost { id } ... on JiraWorkItem { id }'), { u: env.current.alanaAri, after });
+        pageLoop.pages++;
+        pageLoop.ms.push(r.ms);
+        if (!r.ok) {
+          pageLoop.errors = r.errors || r.thrown;
+          break;
+        }
+        const c = r.data.atlassianUserContent;
+        c.edges.forEach((e) => seen.push(e?.node?.id));
+        pageLoop.hasNextPageAtEnd = c.pageInfo.hasNextPage;
+        if (!c.pageInfo.hasNextPage) break;
+        after = c.pageInfo.endCursor;
       }
-      await add('curated.alana', curated);
+      pageLoop.items = seen.length;
+      pageLoop.unique = new Set(seen).size;
+      await add('followup.pagination', pageLoop);
 
-      // 4. Object-centric Jira queries (now with read:graph:project:jira)
-      const objc = {};
-      for (const pid of [...new Set(sample.map((i) => i.projectId))].slice(0, 3)) {
-        const q = `query ${op('spaceItemsIds')}($s: ID!) { jiraSpaceWorkItems(spaceAri: $s, first: 25) { edges { node { ${idSel(types, nodeTypeOf(types, 'jiraSpaceWorkItems'))} } } pageInfo { hasNextPage } } }`;
-        const b = brief(await viaBridge(q, { s: `ari:cloud:jira:${cloudId}:project/${pid}` }), 'jiraSpaceWorkItems');
-        delete b.ids;
-        objc[`space.${pid}`] = b;
+      await add('followup.baseline', await followUpPresence());
+
+      // Collect Spike C results
+      let results = [];
+      const t0 = Date.now();
+      while (Date.now() - t0 < 240000) {
+        results = await invoke('spikeCResult', { runId: RUN_ID });
+        setStatus(`Spike C: ${results.length}/2 consumer events reported (${Math.round((Date.now() - t0) / 1000)} s)`);
+        if (results.length >= 2) break;
+        await sleep(10000);
       }
-      if (ids[0]) {
-        const q = `query ${op('hierarchyIds')}($id: ID!) { jiraWorkItemHierarchy(id: $id, first: 25) { edges { node { ${idSel(types, nodeTypeOf(types, 'jiraWorkItemHierarchy'))} } } } }`;
-        objc.hierarchy = brief(await viaBridge(q, { id: ids[0] }), 'jiraWorkItemHierarchy');
-      }
-      const rv = `query ${op('recentlyViewedIds')}($u: ID!) { atlassianUserRecentlyViewed(userId: $u, since: "P30D", first: 25) { edges { node { ${idSel(types, nodeTypeOf(types, 'atlassianUserRecentlyViewed'))} } } } }`;
-      const rvr = brief(await viaBridge(rv, { u: env.current.selfAri }), 'atlassianUserRecentlyViewed');
-      delete rvr.ids;
-      objc.recentlyViewedSelf = rvr;
-      await add('objects.centric', objc);
-
-      // 5. Re-check issues created by earlier Spike B runs
-      const earlier = await jql(`labels = ${SPIKE_LABEL} ORDER BY created ASC`, 'project,created', 20);
-      if (earlier.length) {
-        const pres = await presence(earlier);
-        await add('spikeB.recheck', earlier.map((i, n) => ({ ...pres[n], ageMin: Math.round((Date.now() - Date.parse(i.created)) / 60000) })));
-      } else await add('spikeB.recheck', 'no earlier spike issues');
-
-      await add('diagnostics.done', { runId: RUN_ID });
-      setStatus('diagnostics complete');
+      await add('spikeC.results', results.length ? results : 'no consumer results after 4 min');
+      setStatus(`Spike C ${results.length >= 2 ? 'complete' : 'incomplete'}. Follow-up button ready.`);
       setBusy(false);
     })().catch((e) => {
       add('fatal', String(e?.stack || e));
@@ -193,58 +141,38 @@ export default function App() {
     });
   }, []);
 
-  const runSpikeB = async () => {
+  const runFollowUps = async () => {
     setBusy(true);
     try {
-      const { accountId } = env.current;
-      const meta = await (await requestJira(`/rest/api/3/issue/createmeta/${SPIKE_PROJECT}/issuetypes`)).json();
-      const issueTypes = meta.issueTypes || meta.values || [];
-      const it = issueTypes.find((t) => t.name === 'Task' && !t.subtask) || issueTypes.find((t) => !t.subtask);
-      const created = [];
-      for (let n = 1; n <= 3; n++) {
-        const body = { fields: { project: { key: SPIKE_PROJECT }, issuetype: { id: it.id }, summary: `Baton spike B freshness test ${n}/3 (${RUN_ID})`, labels: [SPIKE_LABEL], assignee: { accountId } } };
-        const res = await requestJira('/rest/api/3/issue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const j = await res.json();
-        created.push({ status: res.status, id: j.id, key: j.key, errors: j.errors || j.errorMessages, createdAt: Date.now() });
-      }
-      await add('spikeB.created', { project: SPIKE_PROJECT, issueType: it?.name, created });
-      const ok = created.filter((c) => c.id);
-      if (!ok.length) throw new Error('no issues created');
-      const projectId = (await jql(`key = ${ok[0].key}`, 'project', 1))[0]?.projectId;
-      const issues = ok.map((c) => ({ ...c, projectId }));
-      const t0 = Math.min(...issues.map((i) => i.createdAt));
+      const { alanaId } = env.current;
+      const assign = await jiraJson(`/rest/api/3/issue/${FRESH_ISSUE}/assignee`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId: alanaId }) });
+      const label = await jiraJson(`/rest/api/3/issue/${SEEDED_ISSUE}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ update: { labels: [{ add: 'baton-spike' }] } }) });
+      await add('followup.writes', { assign: assign.status, label: label.status, assignBody: assign.body, labelBody: label.body });
+      const t0 = Date.now();
       const firstSeen = {};
-      while (Date.now() - t0 < POLL_MAX_MS) {
-        const pres = await presence(issues);
+      while (Date.now() - t0 < 10 * 60 * 1000) {
+        const p = await followUpPresence();
         const sec = Math.round((Date.now() - t0) / 1000);
-        let changed = false;
-        for (const p of pres) for (const m of ['objects', 'assignedToSelf', 'workItemsSelf', 'spaceItems']) {
-          const k = `${p.key}.${m}`;
-          if (p[m] && firstSeen[k] == null) {
-            firstSeen[k] = sec;
-            changed = true;
-          }
-        }
-        setStatus(`Spike B polling: ${sec}s, seen ${Object.keys(firstSeen).length}/12`);
-        if (changed) await add(`spikeB.seen.${sec}s`, firstSeen);
-        if (Object.keys(firstSeen).length === 12) break;
-        await new Promise((r) => setTimeout(r, POLL_MS));
+        for (const k of ['freshInAlanaAssigned', 'seededInAlanaAssigned', 'seededInMcSpace']) if (p[k] && firstSeen[k] == null) firstSeen[k] = sec;
+        setStatus(`Follow-ups polling: ${sec} s, seen ${Object.keys(firstSeen).length}/3`);
+        if (Object.keys(firstSeen).length === 3) break;
+        await sleep(20000);
       }
-      await add('spikeB.result', { pollSeconds: Math.round((Date.now() - t0) / 1000), firstSeenSeconds: firstSeen });
-      setStatus(`Spike B complete (${Object.keys(firstSeen).length}/12 seen)`);
+      await add('followup.result', { pollSeconds: Math.round((Date.now() - t0) / 1000), firstSeenSeconds: firstSeen, final: await followUpPresence() });
+      setStatus(`Follow-ups complete (${Object.keys(firstSeen).length}/3 seen)`);
     } catch (e) {
-      await add('spikeB.fatal', String(e?.stack || e));
-      setStatus('Spike B failed: see steps');
+      await add('followup.fatal', String(e?.stack || e));
+      setStatus('Follow-ups failed: see steps');
     }
     setBusy(false);
   };
 
   return (
     <div style={{ fontFamily: 'monospace', fontSize: 12, padding: 16 }}>
-      <h2>Baton: Phase 0 Spike A round 3 + Spike B</h2>
+      <h2>Baton: Phase 0 Spike C + Spike A follow-ups</h2>
       <p>Run {RUN_ID}: {status} ({steps.length} steps)</p>
-      <button disabled={busy} onClick={runSpikeB}>
-        Spike B: create 3 test issues in {SPIKE_PROJECT} (label {SPIKE_LABEL}, assigned to me) and time how fast the graph sees them
+      <button disabled={busy} onClick={runFollowUps}>
+        Follow-up writes: assign {FRESH_ISSUE} to Alana Grant, and add label baton-spike to seeded issue {SEEDED_ISSUE}; then time how fast the graph sees them
       </button>
       {steps.map((s, i) => (
         <details key={i}>

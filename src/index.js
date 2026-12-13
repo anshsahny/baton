@@ -1,8 +1,26 @@
-// Phase 0 Spike A only (throwaway). In Phase 1 all Teamwork Graph access moves to src/graph/client.ts.
+// Phase 0 spikes only (throwaway). In Phase 1 all Teamwork Graph access moves to src/graph/client.ts.
 import Resolver from '@forge/resolver';
 import api from '@forge/api';
+import { Queue } from '@forge/events';
+import { kvs, WhereConditions } from '@forge/kvs';
 
 const resolver = new Resolver();
+const spikeQueue = new Queue({ key: 'spike-c' });
+
+// Spike C: push one immediate and one delayed event; the consumer records what it could do as the user.
+resolver.define('spikeCStart', async ({ payload }) => {
+  const { runId } = payload;
+  const pushedAt = Date.now();
+  const immediate = await spikeQueue.push({ body: { runId, n: 1, pushedAt } });
+  const delayed = await spikeQueue.push({ body: { runId, n: 2, pushedAt }, delayInSeconds: 90 });
+  return { jobIds: [immediate.jobId, delayed.jobId] };
+});
+
+resolver.define('spikeCResult', async ({ payload }) => {
+  const { runId } = payload;
+  const res = await kvs.query().where('key', WhereConditions.beginsWith(`spikeC:${runId}:`)).getMany();
+  return res.results.map((r) => r.value);
+});
 
 const TRACE_HEADERS = ['atl-traceid', 'atl-request-id', 'x-request-id', 'x-trace-id'];
 
