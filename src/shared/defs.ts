@@ -2,11 +2,29 @@
 // Types only: no runtime imports, so both sides can import it.
 
 import type { CheckStatus, DiagnosticCheck } from '../core/diagnostics';
+import type { GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, Person } from '../core/handoff';
 import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
 
 export type { CheckStatus, DiagnosticCheck };
+export type { GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, Person };
+
+export interface HandoffView {
+  id: string;
+  subject: Person;
+  reason: HandoffReason;
+  lastDay?: string;
+  status: HandoffStatus;
+  createdAt: string;
+  updatedAt: string;
+  steps: GatherStepState[];
+  summary?: HandoffSummary;
+  /** Why analysis failed (status `failed`). Not `error`, which marks a ResolverError. */
+  failure?: string;
+  /** Only from getHandoff, once the status is `ready`. */
+  pack?: Pack;
+}
 
 export interface AppInfo {
   environmentType: string;
@@ -109,6 +127,13 @@ export type Defs = {
   removeDemoWorkspace: () => DemoRemoveResult | ResolverError;
   runDiagnostics: () => DiagnosticsResult | ResolverError;
   getRawContext: (args: { person?: string }) => RawContextResult | ResolverError;
+  /** Active people matching a name or email, as the user sees them in Jira. */
+  searchPeople: (args: { query: string }) => { people: Person[] } | ResolverError;
+  startHandoff: (args: { accountId: string; reason: HandoffReason; lastDay?: string }) => HandoffView | ResolverError;
+  /** Runs the next gather step as the user. Call until the status isn't `gathering`, then poll getHandoff. */
+  handoffStep: (args: { id: string }) => HandoffView | ResolverError;
+  getHandoff: (args: { id: string }) => HandoffView | ResolverError;
+  listHandoffs: () => { handoffs: HandoffView[] } | ResolverError;
   /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */
   devSnapshotSchema: () => DumpResult;
   /** Dev: logs the raw first page (5 nodes) of every person query, for scrubbed test fixtures. */

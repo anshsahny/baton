@@ -1,0 +1,118 @@
+// Handoff orchestration: start a handoff, gather its context step by step as the viewer (resolvers),
+// then analyse it in a queue consumer (no user needed: it only reads what was gathered).
+
+import { Queue } from '@forge/events';
+import { newSteps, nextGatherStep, packSummary, upgradePack, type HandoffReason, type HandoffRecord, type Person } from '../core/handoff';
+import { buildPack, packDigest } from '../core/pack';
+import type { HandoffView } from '../shared/defs';
+import { emptyContext, runGatherStep } from './gather';
+import { getContext, getPack, getRecord, listRecords, newHandoffId, putContext, putPack, putRecord } from './store';
+
+const queue = new Queue({ key: 'baton-jobs' });
+
+export class NotFound extends Error {}
+
+function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack']): HandoffView {
+  return {
+    id,
+    subject: { accountId: rec.subjectId, name: rec.subjectName },
+    reason: rec.reason,
+    ...(rec.lastDay ? { lastDay: rec.lastDay } : {}),
+    status: rec.status,
+    createdAt: rec.createdAt,
+    updatedAt: rec.updatedAt,
+    steps: rec.steps,
+    ...(rec.summary ? { summary: rec.summary } : {}),
+    ...(rec.error ? { failure: rec.error } : {}),
+    ...(pack ? { pack } : {}),
+  };
+}
+
+/** The record, only if `viewer` created it: everything in it was read with their permissions. */
+async function ownRecord(viewer: string, id: string): Promise<HandoffRecord> {
+  const rec = typeof id === 'string' && id ? await getRecord(id) : undefined;
+  if (!rec || rec.createdBy !== viewer) throw new NotFound('No such handoff.');
+  return rec;
+}
+
+export async function startHandoff(viewer: string, subject: Person, reason: HandoffReason, lastDay?: string): Promise<HandoffView> {
+  const id = newHandoffId();
+  const now = new Date().toISOString();
+  const rec: HandoffRecord = { createdBy: viewer, subjectId: subject.accountId, subjectName: subject.name, reason, ...(lastDay ? { lastDay } : {}), status: 'gathering', createdAt: now, updatedAt: now, steps: newSteps() };
+  await putContext(id, emptyContext(subject, viewer));
+  await putRecord(id, rec);
+  console.log(JSON.stringify({ event: 'handoff.start', id, self: subject.accountId === viewer, reason, lastDay: Boolean(lastDay) }));
+  return view(id, rec);
+}
+
+/** Runs the next gather step; after the last one, queues the analysis. Call until status isn't `gathering`. */
+/** `digest`: log a readable summary of the pack when it's built (development only: it contains names). */
+export async function runNextStep(viewer: string, id: string, digest = false): Promise<HandoffView> {
+  const rec = await ownRecord(viewer, id);
+  if (rec.status !== 'gathering') return view(id, rec);
+  const stepId = nextGatherStep(rec.steps);
+
+  if (stepId) {
+    const ctx = await getContext(id);
+    if (!ctx) throw new NotFound('This handoff\'s gathered data is missing.');
+    const started = Date.now();
+    const step = rec.steps.find((s) => s.id === stepId)!;
+    try {
+      const { summary } = await runGatherStep(stepId, ctx, new Date());
+      const bytes = await putContext(id, ctx);
+      Object.assign(step, { status: 'done', summary, ms: Date.now() - started });
+      console.log(JSON.stringify({ event: 'handoff.step', id, step: stepId, ok: true, ms: step.ms, summary, bytes }));
+    } catch (e) {
+      // Best effort: a failed source never blocks the pack (PLAN 3.3: never show a blank pack).
+      Object.assign(step, { status: 'failed', error: String((e as Error)?.message ?? e).slice(0, 300), ms: Date.now() - started });
+      console.error(JSON.stringify({ event: 'handoff.step', id, step: stepId, ok: false, ms: step.ms, error: step.error }));
+    }
+  }
+
+  if (!nextGatherStep(rec.steps)) {
+    rec.status = 'analysing';
+    const { jobId } = await queue.push({ body: { kind: 'analyse', handoffId: id, digest } });
+    rec.jobId = jobId;
+    console.log(JSON.stringify({ event: 'handoff.queued', id, jobId }));
+  }
+  rec.updatedAt = new Date().toISOString();
+  await putRecord(id, rec);
+  return view(id, rec);
+}
+
+export async function getHandoff(viewer: string, id: string): Promise<HandoffView> {
+  const rec = await ownRecord(viewer, id);
+  const pack = rec.status === 'ready' ? await getPack(id) : undefined;
+  return view(id, rec, pack && upgradePack(pack));
+}
+
+export async function listHandoffs(viewer: string): Promise<HandoffView[]> {
+  return (await listRecords(viewer)).map(({ id, record }) => view(id, record));
+}
+
+/** Queue consumer: builds the pack from stored context. Runs without a user (Spike C). */
+export async function analyseHandoff(id: string, digest = false): Promise<void> {
+  const started = Date.now();
+  const rec = await getRecord(id);
+  if (!rec) {
+    console.warn(JSON.stringify({ event: 'handoff.analysed', id, ok: false, error: 'record missing' }));
+    return;
+  }
+  try {
+    const ctx = await getContext(id);
+    if (!ctx) throw new Error('Gathered data is missing.');
+    const pack = buildPack(ctx, { now: new Date(), ...(rec.lastDay ? { lastDay: rec.lastDay } : {}) });
+    const bytes = await putPack(id, pack);
+    if (digest) console.log(JSON.stringify({ event: 'handoff.digest', id, ...packDigest(pack) }));
+    rec.summary = packSummary(pack);
+    rec.status = 'ready';
+    delete rec.error;
+    console.log(JSON.stringify({ event: 'handoff.analysed', id, ok: true, ms: Date.now() - started, bytes, summary: rec.summary, sources: ctx.sources.map((s) => `${s.id}:${s.ok ? s.count : 'failed'}${s.fallback ? '*' : ''}`) }));
+  } catch (e) {
+    rec.status = 'failed';
+    rec.error = String((e as Error)?.message ?? e).slice(0, 300);
+    console.error(JSON.stringify({ event: 'handoff.analysed', id, ok: false, ms: Date.now() - started, error: rec.error }));
+  }
+  rec.updatedAt = new Date().toISOString();
+  await putRecord(id, rec);
+}

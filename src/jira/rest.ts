@@ -42,6 +42,18 @@ export const searchIssues = (jql: string, fields: string[], maxResults = 50, nex
     ? call<{ issues: JiraIssue[]; nextPageToken?: string }>(route`/rest/api/3/search/jql?jql=${jql}&fields=${fields.join(',')}&maxResults=${maxResults}&nextPageToken=${nextPageToken}`)
     : call<{ issues: JiraIssue[]; nextPageToken?: string }>(route`/rest/api/3/search/jql?jql=${jql}&fields=${fields.join(',')}&maxResults=${maxResults}`);
 
+// ---- Handoff gathering (read-only, as the user) ----
+
+/** Scope: read:jira-work. Estimated count; the JQL must be bounded (e.g. by assignee). */
+export const approximateCount = (jql: string) => call<{ count: number }>(route`/rest/api/3/search/approximate-count`, { method: 'POST', body: { jql } });
+
+/** Scope: read:jira-user. Up to 50 users by account id. */
+export function bulkUsers(accountIds: readonly string[]) {
+  const params = new URLSearchParams({ maxResults: String(Math.min(50, accountIds.length)) });
+  for (const id of accountIds.slice(0, 50)) params.append('accountId', id);
+  return call<{ values: JiraUser[] }>(route`/rest/api/3/user/bulk?${params}`);
+}
+
 /** Write: approved UI flows only. */
 export const assignIssue = (key: string, accountId: string | null) => call<null>(route`/rest/api/3/issue/${key}/assignee`, { method: 'PUT', body: { accountId } });
 

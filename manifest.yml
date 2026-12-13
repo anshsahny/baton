@@ -200,6 +200,44 @@ permissions:
     styles:
       - unsafe-inline
 app:
+  # Handoff records (src/handoff/store.ts). Entities can't be deleted once deployed to staging or
+  # production, so attributes are kept to what listing and status need; gathered context and packs
+  # live in plain KVS keys. Timestamps are ISO strings (integers are 32-bit).
+  storage:
+    entities:
+      - name: handoff
+        attributes:
+          createdBy:
+            type: string
+          subjectId:
+            type: string
+          subjectName:
+            type: string
+          reason:
+            type: string
+          lastDay:
+            type: string
+          status:
+            type: string
+          createdAt:
+            type: string
+          updatedAt:
+            type: string
+          steps:
+            type: any
+          summary:
+            type: any
+          error:
+            type: string
+          jobId:
+            type: string
+        indexes:
+          # A viewer's own handoffs, newest first
+          - name: by-creator
+            partition:
+              - createdBy
+            range:
+              - updatedAt
   rovo:
     tag: baton
     description: Plans handoffs when people leave and flags single points of failure

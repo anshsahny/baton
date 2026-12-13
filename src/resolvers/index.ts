@@ -9,7 +9,10 @@ import { SCHEMA_SNAPSHOT_QUERY } from '../graph/introspection';
 import { buildQueryText, PERSON_QUERIES, queryVariables, requiredScopes, userAri } from '../graph/queries';
 import { DECLARED_GRAPH_SCOPES } from '../graph/scopes';
 import { runDiagnostics } from '../diagnostics/run';
-import { getMyself, searchUsers } from '../jira/rest';
+import { isAccountId } from '../core/jiraParse';
+import { isIsoDate, isReason } from '../core/handoff';
+import { getHandoff, listHandoffs, NotFound, runNextStep as runNextHandoffStep, startHandoff } from '../handoff/build';
+import { bulkUsers, getMyself, searchUsers } from '../jira/rest';
 import { getDemoWorkspace, removeDemoWorkspace, runNextStep } from '../seed/demoWorkspace';
 import type { Defs, QueryStat, RawContextResult } from '../shared/defs';
 
@@ -56,6 +59,45 @@ export const handler = makeResolver<Defs>({
     if (!context.accountId) return { error: 'No signed-in user in this context.' };
     const me = await getMyself();
     return runDiagnostics(context.accountId, me.ok ? me.data.displayName : 'You', String(context.environmentType ?? 'UNKNOWN'));
+  },
+
+  async searchPeople({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    const query = String(payload?.query ?? '').trim();
+    if (query.length < 2) return { people: [] };
+    const found = await searchUsers(query, 8);
+    if (!found.ok) return { error: `User search failed (${found.status}): ${found.error}` };
+    return { people: found.data.map((u) => ({ accountId: u.accountId, name: u.displayName })) };
+  },
+
+  async startHandoff({ payload, context }) {
+    const viewer: string | undefined = context.accountId;
+    if (!viewer) return { error: 'No signed-in user in this context.' };
+    const { accountId, reason, lastDay } = payload ?? ({} as never);
+    if (typeof accountId !== 'string' || !isAccountId(accountId)) return { error: 'Choose a person.' };
+    if (!isReason(reason)) return { error: 'Choose a reason.' };
+    if (lastDay !== undefined && lastDay !== '' && !isIsoDate(lastDay)) return { error: 'The last day must be a date.' };
+    // Look the person up as the viewer: they must be someone the viewer can see in Jira.
+    const users = await bulkUsers([accountId]);
+    const user = users.ok ? users.data.values.find((u) => u.accountId === accountId) : undefined;
+    if (!user) return { error: users.ok ? "That person isn't visible to you in Jira." : `User lookup failed (${users.status}): ${users.error}` };
+    if (user.accountType !== 'atlassian') return { error: 'Handoffs are for people, not apps.' };
+    return startHandoff(viewer, { accountId, name: user.displayName }, reason, lastDay || undefined);
+  },
+
+  async handoffStep({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => runNextHandoffStep(context.accountId, String(payload?.id ?? ''), devToolsAllowed(context)));
+  },
+
+  async getHandoff({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return notFoundAsError(() => getHandoff(context.accountId, String(payload?.id ?? '')));
+  },
+
+  async listHandoffs({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return { handoffs: await listHandoffs(context.accountId) };
   },
 
   async getRawContext({ payload, context }) {
@@ -122,6 +164,15 @@ export const handler = makeResolver<Defs>({
     return { ok: true, runId, ...logDump('fixtures', runId, JSON.stringify(pages)) };
   },
 });
+
+async function notFoundAsError<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof NotFound) return { error: e.message };
+    throw e;
+  }
+}
 
 /**
  * Logs text gzipped + base64 as `BATONDUMP <kind>.gz <runId> i/n <chunk>` lines. Forge drops log

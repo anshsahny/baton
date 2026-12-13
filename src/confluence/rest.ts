@@ -42,6 +42,10 @@ export async function checkConfluenceAccess(): Promise<{ access: ConfluenceAcces
 
 export const listSpaces = (limit = 25) => call<{ results: ConfluenceSpace[] }>(route`/wiki/api/v2/spaces?limit=${limit}`);
 
+/** Scope: read:page:confluence. Who edited a page, newest first (fallback for graph page contributors). */
+export const pageVersions = (id: string, limit = 50) =>
+  call<{ results: Array<{ number: number; authorId?: string; createdAt?: string }> }>(route`/wiki/api/v2/pages/${id}/versions?limit=${limit}&sort=${'-modified-date'}`);
+
 export const getPage = (id: string) => call<ConfluencePageBody>(route`/wiki/api/v2/pages/${id}?body-format=${'storage'}`);
 
 export const getSpaceByKey = async (key: string) => {
