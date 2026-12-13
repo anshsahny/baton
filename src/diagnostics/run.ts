@@ -7,7 +7,7 @@ import { contentText } from '../core/llm';
 import { diagnoseResult } from '../core/scopeCheck';
 import * as conf from '../confluence/rest';
 import { runCuratedQuery } from '../graph/client';
-import { PERSON_QUERIES, requiredScopes, userAri } from '../graph/queries';
+import { ALL_QUERIES, PERSON_QUERIES, requiredScopes, userAri } from '../graph/queries';
 import { DECLARED_GRAPH_SCOPES } from '../graph/scopes';
 import { hasGlobalPermission } from '../jira/rest';
 import { loadDemoState } from '../seed/demoWorkspace';
@@ -82,7 +82,7 @@ export async function runDiagnostics(accountId: string, displayName: string, env
 
   const graph = { ...graphCheck(outcomes), ms: runs.ms };
   const checks: DiagnosticCheck[] = [
-    scopesCheck(PERSON_QUERIES.flatMap((q) => requiredScopes(q).scopes), DECLARED_GRAPH_SCOPES),
+    scopesCheck(ALL_QUERIES.flatMap((q) => requiredScopes(q).scopes), DECLARED_GRAPH_SCOPES),
     graph,
     indexingCheck(state, aris, indexingOk),
     llmCheck(llm),

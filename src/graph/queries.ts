@@ -165,6 +165,15 @@ export const PERSON_QUERIES: readonly CuratedQuery[] = [
   },
 ];
 
+/** Queries about one item or team, used to find who else knows the subject's work (Phase 3). */
+export const ITEM_QUERIES = {
+  teamMembers: { id: 'teamMembers', field: 'atlassianTeamMembers', label: 'Team members', subject: 'team', subjectArg: 'teamAri', nodeTypes: ['AtlassianUser'], relationship: 'member' },
+  pageContributors: { id: 'pageContributors', field: 'confluencePageContributors', label: 'Page contributors', subject: 'page', subjectArg: 'id', nodeTypes: ['AtlassianUser'], relationship: 'contributor' },
+} as const satisfies Record<string, CuratedQuery>;
+
+/** Every query Baton sends, for validation and scope checks. */
+export const ALL_QUERIES: readonly CuratedQuery[] = [...PERSON_QUERIES, ...Object.values(ITEM_QUERIES)];
+
 export function operationName(q: CuratedQuery): string {
   return `${OPERATION_PREFIX}${q.id}`;
 }

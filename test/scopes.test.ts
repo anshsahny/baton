@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { diagnoseResult, missingScopes, scopesForTypes } from '../src/core/scopeCheck';
-import { PERSON_QUERIES, requiredScopes } from '../src/graph/queries';
+import { ALL_QUERIES, requiredScopes } from '../src/graph/queries';
 import { DECLARED_GRAPH_SCOPES, GRAPH_TYPE_SCOPES } from '../src/graph/scopes';
 
 const manifest = parse(readFileSync(join(__dirname, '..', 'manifest.yml'), 'utf8')) as { permissions: { scopes: string[] } };
@@ -20,14 +20,14 @@ describe('manifest scopes', () => {
     expect(new Set(manifestScopes).size).toBe(manifestScopes.length);
   });
 
-  it.each(PERSON_QUERIES.map((q) => [q.id, q] as const))('%s: every type it reads has a declared scope', (_id, q) => {
+  it.each(ALL_QUERIES.map((q) => [q.id, q] as const))('%s: every type it reads has a declared scope', (_id, q) => {
     const { scopes, unknownTypes } = requiredScopes(q);
     expect(unknownTypes).toEqual([]);
     expect(missingScopes(scopes, manifestScopes)).toEqual([]);
   });
 
   it('knows a scope for every union member any query selects', () => {
-    for (const q of PERSON_QUERIES) for (const t of q.nodeTypes) expect(GRAPH_TYPE_SCOPES[t], `${q.id}: ${t}`).toBeDefined();
+    for (const q of ALL_QUERIES) for (const t of q.nodeTypes) expect(GRAPH_TYPE_SCOPES[t], `${q.id}: ${t}`).toBeDefined();
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { confluenceCheck, graphCheck, indexingCheck, jiraAdminCheck, llmCheck, overall, rovoCheck, scopesCheck, worst, type QueryOutcome } from '../src/core/diagnostics';
 import { newSeedState } from '../src/core/seedPlan';
-import { PERSON_QUERIES, requiredScopes } from '../src/graph/queries';
+import { ALL_QUERIES, requiredScopes } from '../src/graph/queries';
 import { DECLARED_GRAPH_SCOPES } from '../src/graph/scopes';
 
 const q = (o: Partial<QueryOutcome>): QueryOutcome => ({ label: 'Q', ok: true, count: 0, hasMore: false, diagnosis: 'empty', missingScopes: [], ...o });
@@ -15,7 +15,7 @@ describe('diagnostics', () => {
   });
 
   it('passes the static scope check for the shipped queries and names missing ones', () => {
-    const required = PERSON_QUERIES.flatMap((pq) => requiredScopes(pq).scopes);
+    const required = ALL_QUERIES.flatMap((pq) => requiredScopes(pq).scopes);
     expect(scopesCheck(required, DECLARED_GRAPH_SCOPES).status).toBe('ok');
     const bad = scopesCheck(['read:graph:a', 'read:graph:b'], ['read:graph:a']);
     expect(bad.status).toBe('fail');

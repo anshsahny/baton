@@ -9,8 +9,8 @@
 
 import type { ContextItemType } from './types';
 
-/** ContextItem fields a graph field can fill. Person fields expect a `{ id name }` selection. */
-export type MappedField = 'title' | 'key' | 'url' | 'status' | 'createdAt' | 'updatedAt' | 'dueAt' | 'resolvedAt' | 'assignee' | 'reporter' | 'owner' | 'author';
+/** ContextItem fields a graph field can fill. Person fields expect a `{ id name }` selection; person lists (`reviewers`, `attendees`) a list of `{ user { id name } }`. */
+export type MappedField = 'title' | 'key' | 'url' | 'status' | 'createdAt' | 'updatedAt' | 'dueAt' | 'resolvedAt' | 'assignee' | 'reporter' | 'owner' | 'author' | 'reviewers' | 'attendees';
 
 export interface TypeSelection {
   /** Alias prefix, unique per type. */
@@ -83,9 +83,9 @@ export const SELECTIONS: Readonly<Record<string, TypeSelection>> = {
   ExternalPullRequest: {
     prefix: 'pr',
     itemType: 'pullRequest',
-    fields: ['id', 'title', 'displayId', 'url', 'status', 'createdAt', 'lastUpdatedAt', `author ${PERSON}`],
+    fields: ['id', 'title', 'displayId', 'url', 'status', 'createdAt', 'lastUpdatedAt', `author ${PERSON}`, `reviewers { approvalStatus user ${PERSON} }`],
     nestedTypes: USER,
-    map: { title: 'title', key: 'displayId', url: 'url', status: 'status', createdAt: 'createdAt', updatedAt: 'lastUpdatedAt', author: 'author' },
+    map: { title: 'title', key: 'displayId', url: 'url', status: 'status', createdAt: 'createdAt', updatedAt: 'lastUpdatedAt', author: 'author', reviewers: 'reviewers' },
   },
   LoomVideo: {
     prefix: 'lv',
@@ -105,9 +105,9 @@ export const SELECTIONS: Readonly<Record<string, TypeSelection>> = {
   ExternalCalendarEvent: {
     prefix: 'ce',
     itemType: 'calendarEvent',
-    fields: ['id', 'displayName', 'url', 'eventType', 'startedAt', 'completedAt', 'lastUpdatedAt', `creator ${PERSON}`],
+    fields: ['id', 'displayName', 'url', 'eventType', 'startedAt', 'completedAt', 'lastUpdatedAt', `creator ${PERSON}`, `attendees { rsvpStatus user ${PERSON} }`],
     nestedTypes: USER,
-    map: { title: 'displayName', url: 'url', status: 'eventType', createdAt: 'startedAt', updatedAt: 'lastUpdatedAt', author: 'creator' },
+    map: { title: 'displayName', url: 'url', status: 'eventType', createdAt: 'startedAt', updatedAt: 'lastUpdatedAt', author: 'creator', attendees: 'attendees' },
   },
   // Comment text is left out until the decisions phase needs it.
   JiraWorkItemComment: {

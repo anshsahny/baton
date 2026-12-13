@@ -31,6 +31,14 @@ function statusText(v: unknown): string | undefined {
 }
 
 const PERSON_FIELDS = new Set<MappedField>(['assignee', 'reporter', 'owner', 'author']);
+const PERSON_LIST_FIELDS: MappedField[] = ['reviewers', 'attendees'];
+
+/** `[{ user: { id, name } }]` → PersonRef[]; entries without a user are dropped. */
+function personList(v: unknown): PersonRef[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const people = v.map((e) => person(typeof e === 'object' && e !== null ? (e as { user?: unknown }).user : undefined)).filter((p): p is PersonRef => Boolean(p));
+  return people.length ? people : undefined;
+}
 const TEXT_FIELDS: MappedField[] = ['key', 'url', 'status', 'createdAt', 'updatedAt', 'dueAt', 'resolvedAt'];
 
 /** Returns null for nodes we can't identify (no selection for the type, or no id). */
@@ -57,6 +65,10 @@ export function normaliseNode(node: RawNode, queryId: string, relationship: Rela
   for (const field of PERSON_FIELDS) {
     const path = sel.map[field];
     if (path) (item as unknown as Record<string, unknown>)[field] = person(read(path));
+  }
+  for (const field of PERSON_LIST_FIELDS) {
+    const path = sel.map[field];
+    if (path) (item as unknown as Record<string, unknown>)[field] = personList(read(path));
   }
   item.title = (sel.map.title && str(read(sel.map.title))) || sel.fallbackTitle || item.key || id;
 

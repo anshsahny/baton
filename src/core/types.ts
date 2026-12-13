@@ -62,6 +62,10 @@ export interface ContextItem {
   reporter?: PersonRef;
   owner?: PersonRef;
   author?: PersonRef;
+  /** Pull request reviewers (Phase 3: single-reviewer risk). */
+  reviewers?: PersonRef[];
+  /** Calendar event attendees. */
+  attendees?: PersonRef[];
   relationships: Relationship[];
   /** Ids of the queries that returned this item. */
   sources: string[];
