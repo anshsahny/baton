@@ -556,10 +556,16 @@ One minor deploy to development (9.12.0). No manifest change: the new resolvers 
   - picking and searching for a successor;
   - including and leaving out items and decisions;
   - a failed save, which puts the screen back to what was saved and says so.
-- **On the demo site:** waiting for Ansh's check.
+- **On the demo site:** Ansh's first try crashed when the date picker's calendar opened (see Surprises); fixed and redeployed. Rest of the check pending.
+- **In a production build of the preview:** the calendar, the successor picker, the tooltip and the whole flow, after the fix.
 
 ### Surprises
-- **Vite 8 imports CommonJS the Node way from a `"type": "module"` package.** A default import of an ADS icon glyph (`@atlaskit/icon/core/*`, CommonJS only) gives the whole exports object, so React throws "Element type is invalid". This happens in the dev server and in the build. `static/baton-ui/src/icons.ts` imports every icon once and unwraps `.default`, so it works either way. Other `@atlaskit/*` packages ship ESM and are unaffected.
+- **Vite 8 imports CommonJS the Node way from a `"type": "module"` package, and one importer decides for all.**
+  - The ADS icon glyphs (`@atlaskit/icon/core/*`) are CommonJS only. Imported from our `"type": "module"` UI package, a default import gives the whole exports object, so React throws error #130.
+  - The bundle keeps one copy of each glyph. Our import of `chevron-right` made it Node-style for Atlaskit's calendar too, which imports the same glyph. So the date picker crashed on the site as soon as its calendar opened (Ansh found it), while everything else worked.
+  - The dev server pre-bundles dependencies differently, so it never crashed locally.
+  - Fix: `"type": "module"` is removed from `static/baton-ui/package.json`. The bundle now has no Node-style imports, and `test/uiPackage.test.ts` keeps it that way.
+  - `vite build --mode harness` makes an unminified production build of the preview (`dist-harness/`, served with `vite preview --mode harness` on port 5198), which reproduces build-only bugs like this one.
 - **`@atlaskit/css-reset` adds its own quote marks to `<blockquote>`** (`::before`/`::after`), so decision quotes use a plain element with a border instead.
 - **The UI bundle is now 1.19 MB (336 kB gzipped)**, mostly from Select and DatePicker. If first load feels slow in Jira, the fix is to split the views into separate chunks.
 - `npm audit` flags `prosemirror-view`, `css-what`, `glob` and `minimatch`. All of them come in through `@forge/bridge`'s own dependencies, which were already there before this phase; none comes from the packages added for the UI.

@@ -13,6 +13,9 @@ export default defineConfig(({ mode }) => ({
     ? {
         resolve: { alias: { '@forge/bridge': fileURLToPath(new URL('./harness/bridge.ts', import.meta.url)) } },
         server: { port: 5199, strictPort: true, fs: { allow: ['../..'] } },
+        // `vite build --mode harness`: an unminified production build of the preview, to debug build-only bugs.
+        build: { outDir: 'dist-harness', target: 'es2022', emptyOutDir: true, minify: false },
+        preview: { port: 5198, strictPort: true },
       }
     : {}),
 }));

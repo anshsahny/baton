@@ -1,21 +1,12 @@
-// ADS icons, imported in one place. The glyph files are CommonJS, and Vite 8 imports CommonJS the Node
-// way from this "type": "module" package: the default import is the whole exports object, with the
-// component on `.default`. Unwrapping works for either shape (dev server and production build).
+// ADS icons, imported in one place. The glyph files (`@atlaskit/icon/core/*`) are CommonJS, so this
+// package must not be `"type": "module"`: Vite 8 would then import them the Node way, and because the
+// bundle shares one copy of each glyph, Atlaskit's own components (the date picker's calendar) would get
+// the exports object instead of the icon and crash. test/uiPackage.test.ts guards this.
 
-import ArrowLeft from '@atlaskit/icon/core/arrow-left';
-import CheckCircle from '@atlaskit/icon/core/check-circle';
-import ChevronDown from '@atlaskit/icon/core/chevron-down';
-import ChevronRight from '@atlaskit/icon/core/chevron-right';
-import ErrorGlyph from '@atlaskit/icon/core/error';
-import Information from '@atlaskit/icon/core/information';
-import Warning from '@atlaskit/icon/core/warning';
-
-const unwrap = <T>(m: T): T => (m as unknown as { default?: T }).default ?? m;
-
-export const ArrowLeftIcon = unwrap(ArrowLeft);
-export const CheckCircleIcon = unwrap(CheckCircle);
-export const ChevronDownIcon = unwrap(ChevronDown);
-export const ChevronRightIcon = unwrap(ChevronRight);
-export const ErrorIcon = unwrap(ErrorGlyph);
-export const InformationIcon = unwrap(Information);
-export const WarningIcon = unwrap(Warning);
+export { default as ArrowLeftIcon } from '@atlaskit/icon/core/arrow-left';
+export { default as CheckCircleIcon } from '@atlaskit/icon/core/check-circle';
+export { default as ChevronDownIcon } from '@atlaskit/icon/core/chevron-down';
+export { default as ChevronRightIcon } from '@atlaskit/icon/core/chevron-right';
+export { default as ErrorIcon } from '@atlaskit/icon/core/error';
+export { default as InformationIcon } from '@atlaskit/icon/core/information';
+export { default as WarningIcon } from '@atlaskit/icon/core/warning';
