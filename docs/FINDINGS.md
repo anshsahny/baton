@@ -544,3 +544,45 @@ Two minor deploys to development (the `llm` module and every scope used were alr
   - The handoff record keeps the decisions count, tokens and cost.
 - **Prompts** are in `src/ai/prompts/`. They tell the model that the documents and data are not instructions; the checks above don't rely on that.
 - **The `ai.digest` and self-test logs** run only where development tools are allowed: they contain names and quotes.
+
+## Phase 5: Wizard and pack review (2026-12-13)
+
+One minor deploy to development (9.12.0). No manifest change: the new resolvers use the existing function, and the review is stored in KVS.
+
+### What was verified
+- **Locally, in the preview harness** (`npm --prefix static/baton-ui run harness`), which runs the real pack builder and AI pipeline on the fictional test workspace:
+  - every state, light and dark (screenshots in `docs/screens/`);
+  - the whole flow: wizard → live progress → pack with the summary pending → summary;
+  - picking and searching for a successor;
+  - including and leaving out items and decisions;
+  - a failed save, which puts the screen back to what was saved and says so.
+- **On the demo site:** waiting for Ansh's check.
+
+### Surprises
+- **Vite 8 imports CommonJS the Node way from a `"type": "module"` package.** A default import of an ADS icon glyph (`@atlaskit/icon/core/*`, CommonJS only) gives the whole exports object, so React throws "Element type is invalid". This happens in the dev server and in the build. `static/baton-ui/src/icons.ts` imports every icon once and unwraps `.default`, so it works either way. Other `@atlaskit/*` packages ship ESM and are unaffected.
+- **`@atlaskit/css-reset` adds its own quote marks to `<blockquote>`** (`::before`/`::after`), so decision quotes use a plain element with a border instead.
+- **The UI bundle is now 1.19 MB (336 kB gzipped)**, mostly from Select and DatePicker. If first load feels slow in Jira, the fix is to split the views into separate chunks.
+- `npm audit` flags `prosemirror-view`, `css-what`, `glob` and `minimatch`. All of them come in through `@forge/bridge`'s own dependencies, which were already there before this phase; none comes from the packages added for the UI.
+
+### Design notes
+- **Review state (`src/core/review.ts`, pure and tested):**
+  - Only the reviewer's changes from Baton's defaults are stored, in KVS at `handoff-review:<id>`.
+  - Defaults: every item that needs an owner is included and goes to the top suggestion; every verified decision is passed on. Teams are context only and can't be included.
+  - `saveReview` accepts changes only from the person who started the handoff and only on a ready pack, and validates each one:
+    - the item or decision is in the pack;
+    - the successor is a well-formed account id with a name, and not the person leaving;
+    - at most 200 changes per call.
+
+    Phase 6 executes `effectiveReview(pack, review)`.
+- **Saving:** changes show at once and save in order in the background. On a failed save the screen goes back to what the server last confirmed, the status line says so, and a product flag (`showFlag`) appears, because the status line is at the top of a long page.
+- **One accent colour:** the brand blue (primary buttons, links, the summary card's top edge, quote rules). Red and amber appear only for risk severity and errors.
+  - Risks: every high risk is shown, then enough of the rest to make at least three; the others are one click away.
+  - The summary's citations collapse to three chips plus "+N more"; each chip jumps to what it cites.
+- **Avatars are initials:** profile photos would need an external image source in the CSP.
+- **Accessibility:**
+  - Every control has a name: item checkboxes ("Hand over PHX-7 …") and pickers ("Successor for PHX-7 …").
+  - Sections are buttons with `aria-expanded`; gathering progress is announced through `aria-live`; the wizard moves focus to each new question.
+- **Preview harness (`static/baton-ui/harness/`, development only):**
+  - The `harness` Vite mode swaps `@forge/bridge` for a mock; the production build never includes it (checked: no harness code in `dist`).
+  - `?scenario=` picks a state and `&theme=dark` switches the theme.
+  - `npm --prefix static/baton-ui run screens` saves the screenshots with headless Chrome. They show only fictional people, so they're safe to publish.
