@@ -13,8 +13,11 @@ export function restResult<T>(status: number, text: string, okStatuses: readonly
   }
   let message = text.slice(0, 300);
   try {
-    const body = JSON.parse(text) as { message?: string; errorMessages?: string[]; errors?: Record<string, string> };
-    message = body.message ?? body.errorMessages?.join('; ') ?? (body.errors ? Object.values(body.errors).join('; ') : message);
+    // Jira sends `errorMessages: []` next to field `errors`, so collect both. Confluence v2 uses `errors: [{title}]`.
+    const body = JSON.parse(text) as { message?: string; errorMessages?: string[]; errors?: Record<string, string> | Array<{ title?: string; detail?: string }> };
+    const fieldErrors = Array.isArray(body.errors) ? body.errors.map((e) => e.title ?? e.detail ?? '') : Object.entries(body.errors ?? {}).map(([k, v]) => `${k}: ${v}`);
+    const parts = [body.message ?? '', ...(body.errorMessages ?? []), ...fieldErrors].filter(Boolean);
+    if (parts.length) message = parts.join('; ');
   } catch {
     /* keep raw text */
   }

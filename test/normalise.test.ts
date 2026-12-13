@@ -100,7 +100,11 @@ describe('REST helpers', () => {
     expect(restResult(200, '{"a":1}')).toEqual({ ok: true, status: 200, data: { a: 1 } });
     expect(restResult(204, '')).toEqual({ ok: true, status: 204, data: null });
     expect(restResult(400, '{"errorMessages":["Bad JQL"]}')).toEqual({ ok: false, status: 400, error: 'Bad JQL' });
-    expect(restResult(404, '{"errors":{"assignee":"User not found"}}')).toMatchObject({ ok: false, error: 'User not found' });
+    expect(restResult(404, '{"errors":{"assignee":"User not found"}}')).toMatchObject({ ok: false, error: 'assignee: User not found' });
+    // Jira's empty errorMessages must not hide the field errors.
+    expect(restResult(400, '{"errorMessages":[],"errors":{"projectKey":"Project key in use"}}')).toMatchObject({ error: 'projectKey: Project key in use' });
+    expect(restResult(400, '{"errors":[{"status":400,"code":"BAD_REQUEST","title":"Space key exists"}]}')).toMatchObject({ error: 'Space key exists' });
+    expect(restResult(500, '')).toMatchObject({ error: 'HTTP 500' });
   });
 
   it('recognises a Jira-only install calling Confluence (Spike D)', () => {
