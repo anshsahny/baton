@@ -7,6 +7,7 @@
     "node": ">=22.23.4 <23"
   },
   "dependencies": {
+    "@forge/api": "8.6.0",
     "@forge/resolver": "2.0.2"
   },
   "devDependencies": {

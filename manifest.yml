@@ -11,6 +11,21 @@ modules:
 resources:
   - key: main
     path: static/hello-world/build
+permissions:
+  scopes:
+    # Teamwork Graph (Spike A): one scope per object type read
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:blogpost:confluence
+    - read:graph:project:jira
+    # Jira REST: user search (find seeded people to query)
+    - read:jira-user
+    # Jira REST: projects + JQL counts (ground truth to compare with TWG)
+    - read:jira-work
+    # Jira REST: Spike B creates 3 labelled test issues (button click only)
+    - write:jira-work
 app:
   runtime:
     name: nodejs24.x
