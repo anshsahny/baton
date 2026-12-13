@@ -52,3 +52,128 @@ Observed behaviour and verified facts, newest phase last. When docs and behaviou
 - `forge create` needs `--accept-terms` (Developer Terms, Privacy Policy, billing for usage over the free allowance) unless you answer the prompt. Ansh accepted on 2026-12-12.
 - The template's frontend is Create React App + React 16 and pins a **prerelease** `@forge/bridge@7.5.0-next.7`. Its lockfile holds 5.2.0, and `npm install` fails with ERESOLVE (bridge's optional peer `typescript>=5` vs react-scripts' `typescript ^3||^4`). Fix: pinned stable `@forge/bridge@7.5.0` (it includes `requestTeamworkGraph`) and `legacy-peer-deps=true` in `static/hello-world/.npmrc`. This scaffold is temporary: Phase 1 replaces it with Vite + TypeScript + ADS.
 - The template ships an `AGENTS.md` of generic AI-agent instructions (UI Kit only, vanilla JS, "never use Custom UI", puns). It contradicts this project's rules, so it was **not** copied into the repo.
+
+### Step 4: Spike A, Teamwork Graph (2026-12-12) ✅ with adjustments
+
+Three runs on the demo site (app v2.0.0 → v4.0.0, development env, installed in Jira only), opened by Ansh in his browser. They covered about 250 TWG calls, from the page (`requestTeamworkGraph` in `@forge/bridge` 7.5.0) and from a resolver (`api.asUser().requestTeamworkGraph()` in `@forge/api` 8.6.0). Results were read back with `forge logs`. The probe code is throwaway: `static/hello-world/src/App.js` and `src/index.js`.
+
+**Signatures**
+- Bridge: `requestTeamworkGraph(query, variables?) → Promise<{ data?, errors? }>`. Already parsed; no status or headers.
+- Backend: `api.asUser().requestTeamworkGraph(query, variables?, operationName?, extensions?, headers?) → Promise<Response>`. Call `.json()` yourself. The response has `atl-request-id` and `atl-traceid` headers, so **log `atl-request-id`**.
+
+**Operation-name rule (verified)**
+- The name must match `[company]_[operation]`: company ≥ 3 chars, operation ≥ 4 chars, ≤ 100 chars total. Case doesn't matter, and extra `_` segments and digits are fine.
+- Passing: `Baton_echo`, `BAT_echo`, `Baton_echo_more`, `Baton2_echo`. Failing: `Ba_echo`, `Baton_ech`, `BatonEcho`, `Echo`, anonymous.
+- The company isn't checked against the app (`Atlassian_echo` passed). **Baton uses the `Baton_` prefix.**
+- Failure looks like **HTTP 200**, `data: null`, `errors[0].extensions.classification = "DataFetchingException"`, and a message spelling out the rule.
+- On the backend the name in the query text is enough. Passing a *different* `operationName` argument fails, so never pass one that disagrees.
+
+**Schema and catalog (from introspection)**
+- 289 types, 36 `Query` fields. 32 of them are curated queries: the 31 in the docs table plus `loomVideoMeetingInvitees`. The rest are `echo`, `cypherQuery`, `customQuery` and `objects(ids: [ID!]!): [ObjectResult]!`.
+- `cypherQuery` is listed but returns `CypherQueryAccessDenied` ("restricted and not available to this client. Use a persisted query via customQuery").
+- **Docs vs schema:**
+  - The docs examples select `JiraWorkItem.title`, but the field is **`summary`**. JiraWorkItem fields: `id key summary description reporter assignee createdAt issueId webUrl issueType status startedAt dueAt resolvedAt`.
+  - The "direct object query" field `jiraWorkItem(id:)` from the docs **does not exist** in our schema; `objects(ids:)` exists instead. It returns `ObjectResult` wrappers that echo the requested ids, and their contents haven't been examined yet.
+- Every curated field's `node` is a **union** (`<Field>Response`). Select members with `... on Type {}`.
+  - Selecting a field that has different types across members fails validation with `FieldsConflict`. Examples: `status` (Confluence enum vs JiraWorkItemStatus object) and `name` (nullability differs in `atlassianUserWorkQuery` and `atlassianUserRecentlyViewed`).
+  - **Phase 1: alias per type for broad unions.**
+- Enums: work item roles `ASSIGNED CREATED REPORTED UPDATED VIEWED`; content roles `CREATED WATCHES MENTIONED`; hierarchy kinds `CHILD PARENT BLOCKS BLOCKED_BY LINKED`.
+- Defaults: `since: String! = "P90D"` on `atlassianUserWorkItems` and `atlassianUserContent`, and `"P30D"` on `jiraWorkItemComments`. `atlassianUserRecentlyViewed.since` has **no default**.
+
+<details><summary>All 36 Query fields (2026-12-12)</summary>
+
+```
+echo(myString: String): String
+atlassianUserAssignedJiraWorkItems(userId: ID!, first, after)
+atlassianUserPullRequests(userId: ID!, roles: [AtlassianUserPullRequestRole!], since: String!, first, after)
+atlassianUserGoalsAndProjects(userId: ID!, roles: [AtlassianUserGoalsAndProjectsRole!], first, after)
+atlassianUserInTeams(userId: ID!, first, after)
+atlassianTeamMembers(teamAri: ID!, first, after)
+spacesByAtlassianTeam(teamAri: ID!, first, after)
+atlassianTeamsBySpace(spaceAri: ID!, first, after)
+atlassianUserReportedJiraWorkItems(userId: ID!, first, after)
+atlassianUserWorkItems(userId: ID!, roles: [AtlassianUserWorkItemRole!], since: String! = "P90D", first, after)
+jiraSpaceWorkItems(spaceAri: ID!, first, after)
+atlassianGoalUpdates(goalId: ID!, first, after)
+jiraWorkItemGoals(id: ID!, first, after)
+focusAreaChildren(id: ID!, first, after)
+jiraWorkItemComments(id: ID!, since: String! = "P30D", first, after)
+jiraWorkItemHierarchy(id: ID!, kinds: [JiraWorkItemHierarchyKind!], first, after)
+atlassianUserLinkedLoomVideos(userId: ID!, since: String!, first, after)
+atlassianUserCreatedLoomVideos(userId: ID!, first, after)
+confluencePageLinkedConfluencePages(id: ID!, first, after)
+confluencePageContributors(id: ID!, first, after)
+confluencePageCreator(id: ID!, first, after)
+confluencePageOwners(id: ID!, first, after)
+jiraWorkItemLinkedExternalDesigns(id: ID!, first, after)
+jiraWorkItemLinkedExternalDeployments(id: ID!, first, after)
+jiraWorkItemLinkedExternalPullRequests(id: ID!, first, after)
+jiraWorkItemDevelopmentArtifacts(id: ID!, first, after)
+atlassianUserRecentlyViewed(userId: ID!, since: String!, first, after)
+atlassianUserContent(userId: ID!, roles: [AtlassianUserContentRole!], since: String! = "P90D", first, after)
+atlassianUserLinkedExternalCalendarEvents(userId: ID!, window: String!, first, after)
+atlassianUserLinkedLoomMeetings(userId: ID!, window: String!, first, after)
+loomVideoMeetingInvitees(videoAri: ID!, first, after)
+atlassianUserWorkQuery(userId: ID!, first, after)
+cypherQuery(query: String!, params, after, first)        # blocked: CypherQueryAccessDenied
+atlassianGoalByAri(id: ID!, first, after)
+customQuery(queryKey: String!, queryParams, after, first)
+objects(ids: [ID!]!): [ObjectResult]!
+```
+</details>
+
+**Limits (verified)**
+- `first` > 25 → error `"The 'first' argument must not exceed 25"`; `first: 25` and `first: 1` are fine.
+- `since` accepts ISO-8601 day and time durations (`PT12H`, `P7D`, `P3650D` all accepted). **`P1Y` is rejected** (`Invalid duration string format`; the error also leaks `/graphStore/cypherQueryV2`). Use days.
+- No rate-limit errors seen across about 250 calls.
+- Latency: bridge 50–280 ms; resolver 200–700 ms end to end (including `invoke`).
+
+**Bridge vs backend: they are not equivalent (important)**
+
+| Call | Bridge (`@forge/bridge`) | Backend (`api.asUser()`) |
+|---|---|---|
+| `echo`, curated work-item and content queries without `roles` | ✅ | ✅ |
+| `atlassianUserInTeams` | ❌ every node null: `teamsV2` **403** (`underlyingServiceCode_403`) + `NullValueInNonNullableField` | ✅ returns the teams (Ansh is in 20, e.g. "Team Pulse") |
+| Any `roles: [...]` filter (`atlassianUserWorkItems`, `atlassianUserContent`) | ❌ `OperationNotSupported: In evaluation not implemented yet` | ✅ (Alana: 23+ Confluence pages created) |
+
+→ **All TWG calls go through the backend** (`src/graph/client.ts`, as CLAUDE.md already requires). The frontend never calls `requestTeamworkGraph`. This makes Spike C (as-user inside an async consumer) more important.
+
+**Data on the demo site (the big one)**
+- The **seeded Jira issues are not in the graph.**
+  - Alana Grant has 18,191 issues assigned (13 updated in the last 90 days) according to JQL as Ansh. TWG returns **0** for her from `atlassianUserAssignedJiraWorkItems`, `atlassianUserReportedJiraWorkItems` and `atlassianUserWorkItems` (default window and `roles: [ASSIGNED], since: "P3650D"`), on both paths.
+  - `jiraSpaceWorkItems` is also 0 for 3 seeded projects (MC, SALES, LEO), and `jiraWorkItemHierarchy` is 0 for a seeded issue.
+  - The same holds for all 9 seeded people, and it was still true after adding `read:graph:project:jira`.
+  - The seeded issues were created in 2025-02/03 and touched by provisioning on 2026-12-10.
+- **Seeded Confluence pages partly are in the graph.**
+  - `atlassianUserContent` finds pages for Alana, Mitch and Max (none with the default 90-day window; some with `P365D`; 23+ for Alana with `P3650D`).
+  - `confluencePageContributors` and `confluencePageCreator` return the right user. `confluencePageOwners` returned 0.
+- **New data is in the graph almost immediately** (Spike B below).
+- → **Adjustment:** the demo can't rely on seeded Jira data. We need a small **demo-data seeder** (dev-only, run from a UI button) that creates realistic issues, assignments and pages via REST, which the graph picks up in seconds.
+- Open questions for the next probe round:
+  - Does *updating* a seeded issue pull it into the graph?
+  - Do assignments to other people (e.g. assign a fresh issue to Alana) show up under her ARI?
+  - `atlassianTeamMembers` and the pagination loop haven't been tested with real data yet; there were no Jira items to page through.
+
+**Scopes**
+
+| Query | Scopes declared | Notes |
+|---|---|---|
+| `atlassianUserAssignedJiraWorkItems`, `atlassianUserReportedJiraWorkItems`, `atlassianUserWorkItems` | `read:graph:user:atlassian`, `read:graph:issue:jira` (+ `read:graph:project:jira`) | Fresh issues were returned by `…AssignedJiraWorkItems` and `…WorkItems` with these three scopes declared (Reported wasn't checked with fresh data). We didn't isolate whether the project scope is required; keep it, since Baton needs `JiraSpace` anyway. |
+| `atlassianUserContent` | user + `read:graph:page:confluence` + `read:graph:blogpost:confluence` + `read:graph:issue:jira` | Union of ConfluencePage, ConfluenceBlogPost, JiraWorkItem. |
+| `atlassianUserInTeams` | user + `read:graph:team:atlassian` | Backend only (see above). |
+| `confluencePageContributors`, `confluencePageCreator`, `confluencePageOwners` | page + user | |
+| `jiraSpaceWorkItems` | `read:graph:project:jira` + issue | Space ARI = `ari:cloud:jira:{cloudId}:project/{projectId}`. |
+| Jira REST (user search, projects, JQL count, issue create) | `read:jira-user`, `read:jira-work`, `write:jira-work` | Found with the Forge MCP `get-api-required-scopes` tool (classic scopes). |
+
+- A nested object like `ConfluencePage.space` came back as a typed object (`ConfluenceSpace`) without `read:graph:space:confluence` declared. We only checked `__typename`.
+- Installing with the `read:graph:*:confluence` scopes makes `forge install` say the app "requires scopes across multiple Atlassian apps" and to also run `forge install -p Confluence …`. Confluence data still came back with a Jira-only install. Decide in Spike D.
+- **Every scope change is a major version** (v2 → v3 → v4 today). `forge deploy --non-interactive` fails until you add `--approve MAJOR_VERSION_RULE`, then you need `forge install --upgrade`. On customer sites a major version needs admin re-consent, so **settle the final scope list in Phase 1** and don't drip scopes in later.
+
+### Step 5: Spike B, freshness (2026-12-12) ✅ Jira · ⏳ Confluence page (moved to Spike D)
+
+- Clicking the button on the probe page created **PLAT-33510, PLAT-33511 and PLAT-33512** (Task, label `baton-spike`, assigned to Ansh) via `POST /rest/api/3/issue` as user. All 201.
+- On the **first poll, 4 s after creation**, all three were already returned by `atlassianUserAssignedJiraWorkItems` (Ansh), `atlassianUserWorkItems` (Ansh, `P7D`) and `jiraSpaceWorkItems` (PLAT).
+- **Latency ≤ 4 s** (the poll interval sets the floor of what we could measure).
+- → The REST fallback doesn't need to be prominent for freshness. It's only needed for data the graph doesn't have (like the seeded issues).
+- The three issues are left on the site as probes. Find them with JQL `labels = baton-spike`.
+- The Confluence page half of Spike B needs the app to be able to write to Confluence, so it moves to Spike D.
