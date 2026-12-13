@@ -56,10 +56,28 @@ describe('recorded responses', () => {
     const c = classifyGraphResponse(res);
     expect(c).toMatchObject({ kind: 'error', hasPartialData: true });
     if (c.kind === 'error') expect(c.errors[0].classification).toBe('OperationNotSupported');
+    // Known intermittent: retried once (Phase 3), then reported.
     const { fetchPage, calls } = replay([res]);
-    const r = await paginate({ fetchPage, connectionField: 'atlassianUserWorkItems' });
+    const r = await paginate({ fetchPage, connectionField: 'atlassianUserWorkItems', sleep: async () => {} });
     expect(r.error?.kind).toBe('graphql-error');
     expect(r.error?.message).toMatch(/not implemented/);
+    expect(calls).toHaveLength(2);
+    expect(r.retries).toBe(1);
+  });
+
+  it('succeeds when the retry of the known intermittent error works', async () => {
+    const reasons: string[] = [];
+    const { fetchPage, calls } = replay([twgFixture('error-in-evaluation.json'), twgFixture('assigned-page2.json')]);
+    const r = await paginate({ fetchPage, connectionField: 'atlassianUserAssignedJiraWorkItems', sleep: async () => {}, onRetry: (i) => reasons.push(i.reason) });
+    expect(r).toMatchObject({ ok: true, retries: 1 });
+    expect(calls).toHaveLength(2);
+    expect(reasons).toEqual(['transient']);
+  });
+
+  it('does not retry other errors', async () => {
+    const { fetchPage, calls } = replay([twgFixture('error-operation-name.json')]);
+    const r = await paginate({ fetchPage, connectionField: 'atlassianUserAssignedJiraWorkItems', sleep: async () => {} });
+    expect(r.ok).toBe(false);
     expect(calls).toHaveLength(1);
   });
 

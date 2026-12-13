@@ -23,7 +23,7 @@ Forge and Teamwork Graph (TWG) change fast and several modules are Preview. Befo
   - Scopes are per object type: `read:graph:<object>:<product>`. A **missing scope returns empty results with no error** — every query must be paired with its scopes, and the Diagnostics page must check them.
   - Curated queries page at max **25** (`first` ≤ 25). Always loop on `pageInfo.hasNextPage`.
   - A bad/missing GraphQL **operation name returns HTTP 200 with an error and no data**. Always name operations with the validated prefix recorded in `docs/FINDINGS.md`. Treat a call as success only if `data` is present AND `errors` is empty.
-  - Rate limits can look like empty results. Retry with backoff **only** on a matched rate-limit error; treat unknown `DataFetchingException` as non-retryable; log `request_id`.
+  - Rate limits can look like empty results. Retry with backoff **only** on a matched rate-limit error; treat unknown `DataFetchingException` as non-retryable; log `request_id`. One approved exception (Phase 3): a **single** retry for the known intermittent `OperationNotSupported` "In evaluation not implemented yet" error (`isKnownTransientError`, see `docs/FINDINGS.md`).
   - All TWG access goes through ONE module: `src/graph/client.ts`. No ad-hoc calls elsewhere.
 - **Rovo actions**: use `actionVerb: GET` for anything Rovo/MCP calls (non-GET is unreliable in chat). Keep each action **< 15 s** and output **< 500 KB**. Actions must be **stateless** (different entry points can run in different installations). Heavy work is precomputed by the app and cached; actions read the cache.
 - **Writes (reassign, comment, create Confluence page)** happen only from the UI after explicit user approval. Never from an agent/MCP tool.

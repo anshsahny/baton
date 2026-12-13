@@ -1,6 +1,6 @@
 // Cursor pagination over a curated Teamwork Graph connection. Pure: the page fetcher is injected.
 
-import { classifyGraphResponse, edgeScopedErrors, type ClassifiedResponse, type GraphError, type RawGraphResponse } from './graphResponse';
+import { classifyGraphResponse, edgeScopedErrors, type ClassifiedResponse, type GraphError, type RawGraphResponse, isKnownTransientError } from './graphResponse';
 import { DEFAULT_RETRY_POLICY, retryDelayMs, type RetryPolicy } from './retry';
 
 /** Curated queries reject `first` > 25 (Phase 0). */
@@ -40,7 +40,7 @@ export interface PaginateOptions {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   now?: () => number;
-  onRetry?: (info: { attempt: number; delayMs: number; requestId?: string | null }) => void;
+  onRetry?: (info: { attempt: number; delayMs: number; requestId?: string | null; reason: 'rate-limited' | 'transient' }) => void;
 }
 
 export function clampPageSize(n: number | undefined): number {
@@ -60,6 +60,9 @@ function asConnection(value: unknown): Connection | null {
   return value as Connection;
 }
 
+export const TRANSIENT_MAX_RETRIES = 1;
+export const TRANSIENT_DELAY_MS = 500;
+
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<PaginateResult<TNode>> {
@@ -77,6 +80,7 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
   const seenCursors = new Set<string>();
   let pages = 0;
   let retries = 0;
+  let transientRetries = 0;
   let unavailable = 0;
   let after: string | null = null;
 
@@ -106,6 +110,14 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
       }
       if (res.requestId) requestIds.push(res.requestId);
       classified = classifyGraphResponse(res, now());
+      // One retry per run for the known intermittent server error (graphResponse.ts).
+      if (classified.kind === 'error' && transientRetries < TRANSIENT_MAX_RETRIES && isKnownTransientError(classified.errors) && !overBudget(TRANSIENT_DELAY_MS)) {
+        transientRetries++;
+        retries++;
+        opts.onRetry?.({ attempt, delayMs: TRANSIENT_DELAY_MS, requestId: res.requestId, reason: 'transient' });
+        await sleep(TRANSIENT_DELAY_MS);
+        continue;
+      }
       if (classified.kind !== 'rate-limited') break;
 
       const delayMs = retryDelayMs(attempt, policy, random, classified.retryAfterMs);
@@ -113,7 +125,7 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
         return finish(false, false, { kind: 'rate-limited', message: summarise(classified.errors), errors: classified.errors });
       }
       retries++;
-      opts.onRetry?.({ attempt, delayMs, requestId: res.requestId });
+      opts.onRetry?.({ attempt, delayMs, requestId: res.requestId, reason: 'rate-limited' });
       await sleep(delayMs);
     }
 

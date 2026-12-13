@@ -40,7 +40,7 @@ export async function runCuratedQuery<TNode = unknown>(q: CuratedQuery, subjectI
     pageSize: opts.pageSize,
     maxPages: opts.maxPages,
     timeBudgetMs: opts.timeBudgetMs,
-    onRetry: ({ attempt, delayMs, requestId }) => console.warn(JSON.stringify({ event: 'twg.retry', op, attempt, delayMs, requestId })),
+    onRetry: ({ attempt, delayMs, requestId, reason }) => console.warn(JSON.stringify({ event: 'twg.retry', op, reason, attempt, delayMs, requestId })),
   });
   console.log(
     JSON.stringify({

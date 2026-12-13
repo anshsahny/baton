@@ -3,8 +3,9 @@
 // Rules (CLAUDE.md + Phase 0 findings):
 // - Success only when HTTP 200, `data` is present AND `errors` is empty. A bad operation name
 //   comes back as HTTP 200 with `data: null` and a DataFetchingException, so status alone lies.
-// - Retry only on a matched rate-limit signal. Unknown errors (including DataFetchingException)
-//   are not retryable. The read-path rate-limit error shape has not been observed yet (Phase 0:
+// - Retry only on a matched rate-limit signal, plus ONE retry for the known intermittent
+//   "In evaluation not implemented yet" error (Phase 3, approved by Ansh). Unknown errors
+//   (including DataFetchingException) are not retryable. The read-path rate-limit error shape has not been observed yet (Phase 0:
 //   no rate limits in ~250 calls), so the matcher is deliberately narrow.
 
 export interface GraphError {
@@ -50,6 +51,15 @@ export function toGraphErrors(raw: unknown): GraphError[] {
       ...(str(ext.errorSource) ? { errorSource: str(ext.errorSource) } : {}),
     };
   });
+}
+
+/**
+ * The intermittent server-side failure of curated queries with a `roles` filter (Phase 1, Phase 3):
+ * OperationNotSupported "In evaluation not implemented yet", plus a null cypherQueryV2. The same
+ * query succeeds on other runs, so one retry is worth it. Matched narrowly on both fields.
+ */
+export function isKnownTransientError(errors: readonly GraphError[]): boolean {
+  return errors.some((e) => e.classification === 'OperationNotSupported' && /In evaluation not implemented yet/i.test(e.message));
 }
 
 export function isRateLimitError(e: GraphError): boolean {
