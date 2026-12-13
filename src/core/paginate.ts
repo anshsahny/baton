@@ -1,6 +1,6 @@
 // Cursor pagination over a curated Teamwork Graph connection. Pure: the page fetcher is injected.
 
-import { classifyGraphResponse, type ClassifiedResponse, type GraphError, type RawGraphResponse } from './graphResponse';
+import { classifyGraphResponse, edgeScopedErrors, type ClassifiedResponse, type GraphError, type RawGraphResponse } from './graphResponse';
 import { DEFAULT_RETRY_POLICY, retryDelayMs, type RetryPolicy } from './retry';
 
 /** Curated queries reject `first` > 25 (Phase 0). */
@@ -20,6 +20,8 @@ export interface PaginateResult<TNode = unknown> {
   pages: number;
   /** More data exists but we stopped (page cap or time budget). */
   hasMore: boolean;
+  /** Items the graph still links to but couldn't load (deleted, or no longer visible to the user); dropped. */
+  unavailable: number;
   retries: number;
   requestIds: string[];
   ms: number;
@@ -75,6 +77,7 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
   const seenCursors = new Set<string>();
   let pages = 0;
   let retries = 0;
+  let unavailable = 0;
   let after: string | null = null;
 
   const finish = (ok: boolean, hasMore: boolean, error?: PaginateResult['error']): PaginateResult<TNode> => ({
@@ -82,6 +85,7 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
     nodes,
     pages,
     hasMore,
+    unavailable,
     retries,
     requestIds,
     ms: now() - started,
@@ -113,16 +117,21 @@ export async function paginate<TNode = unknown>(opts: PaginateOptions): Promise<
       await sleep(delayMs);
     }
 
-    if (classified.kind === 'error') {
+    // Errors confined to single edges (deleted or hidden items) don't fail the page: those edges are dropped.
+    const badEdges = classified.kind === 'error' && classified.data ? edgeScopedErrors(classified.errors, opts.connectionField) : null;
+    if (classified.kind === 'error' && !badEdges) {
       return finish(false, false, { kind: 'graphql-error', message: summarise(classified.errors), errors: classified.errors });
     }
-    const connection = asConnection(classified.kind === 'ok' ? classified.data[opts.connectionField] : undefined);
+    const data = classified.kind === 'ok' ? classified.data : classified.kind === 'error' ? classified.data : undefined;
+    const connection = asConnection(data?.[opts.connectionField]);
     if (!connection) {
       return finish(false, false, { kind: 'invalid-response', message: `response has no "${opts.connectionField}" connection with edges` });
     }
-    for (const edge of connection.edges) {
-      if (edge && edge.node !== null && edge.node !== undefined) nodes.push(edge.node as TNode);
-    }
+    const skip = new Set(badEdges ?? []);
+    unavailable += skip.size;
+    connection.edges.forEach((edge, i) => {
+      if (!skip.has(i) && edge && edge.node !== null && edge.node !== undefined) nodes.push(edge.node as TNode);
+    });
     pages++;
 
     const hasNextPage = connection.pageInfo?.hasNextPage === true;

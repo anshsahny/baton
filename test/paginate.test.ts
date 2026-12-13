@@ -72,6 +72,33 @@ describe('paginate', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('drops deleted items the graph still links to and keeps the rest of the page (recorded)', async () => {
+    const { fetchPage, calls } = replay([twgFixture('deleted-items.json'), twgFixture('assigned-page2.json')]);
+    const r = await paginate<{ wi_key: string }>({ fetchPage, connectionField: 'atlassianUserReportedJiraWorkItems', maxPages: 1 });
+    expect(r).toMatchObject({ ok: true, unavailable: 2, pages: 1, hasMore: true });
+    expect(r.nodes.map((n) => n.wi_key)).toEqual(['PLAT-33510', 'PLAT-33511', 'PLAT-33512']);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('still fails when any error is not about a single unavailable item', async () => {
+    const base = twgFixture('deleted-items.json');
+    const body = base.body as { errors: Array<Record<string, unknown>> };
+    const field = 'atlassianUserReportedJiraWorkItems';
+    const variants = [
+      [{ message: 'boom', path: [field] }],
+      [{ message: 'boom' }],
+      [{ message: '', path: ['jira_issuesByIds'], extensions: { classification: 'DataFetchingException', statusCode: 500, errorType: 'INTERNAL' } }],
+    ];
+    for (const extra of variants) {
+      const res = { ...base, body: { ...body, errors: [...body.errors, ...extra] } };
+      const r = await paginate({ fetchPage: replay([res]).fetchPage, connectionField: field });
+      expect(r).toMatchObject({ ok: false, error: { kind: 'graphql-error' } });
+    }
+    // Loader errors with no dropped edge are not enough on their own.
+    const loaderOnly = { ...base, body: { ...body, errors: body.errors.filter((e) => (e.path as unknown[])[0] === 'jira_issuesByIds') } };
+    expect((await paginate({ fetchPage: replay([loaderOnly]).fetchPage, connectionField: field })).ok).toBe(false);
+  });
+
   it('does not retry ordinary GraphQL errors', async () => {
     const { fetchPage, calls } = replay([twgFixture('error-first-too-large.json')]);
     const r = await paginate({ fetchPage, connectionField: FIELD, sleep: noSleep });

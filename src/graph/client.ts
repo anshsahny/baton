@@ -2,7 +2,7 @@
 // asApp path, and the bridge is missing features (Phase 0), so the frontend never calls it.
 
 import api from '@forge/api';
-import type { RawGraphResponse } from '../core/graphResponse';
+import type { GraphError, RawGraphResponse } from '../core/graphResponse';
 import { paginate, type PaginateResult } from '../core/paginate';
 import { buildQueryText, operationName, queryVariables, type CuratedQuery } from './queries';
 
@@ -50,11 +50,28 @@ export async function runCuratedQuery<TNode = unknown>(q: CuratedQuery, subjectI
       nodes: result.nodes.length,
       pages: result.pages,
       hasMore: result.hasMore,
+      unavailable: result.unavailable,
       retries: result.retries,
       ms: result.ms,
       requestIds: result.requestIds,
-      error: result.error && { kind: result.error.kind, message: result.error.message.slice(0, 300) },
+      error: result.error && {
+        kind: result.error.kind,
+        message: result.error.message.slice(0, 300),
+        // Error shapes (path + classification), so new failure modes can be told apart in the logs.
+        shapes: errorShapes(result.error.errors ?? []),
+      },
     }),
   );
   return { ...result, queryId: q.id, operationName: op };
+}
+
+/** Distinct error shapes with counts; edge indexes are collapsed so one shape covers every edge. */
+function errorShapes(errors: GraphError[]): Array<{ shape: string; n: number }> {
+  const counts = new Map<string, number>();
+  for (const e of errors) {
+    const path = (e.path ?? []).map((p) => (typeof p === 'number' ? '#' : p)).join('.');
+    const shape = [path || '(no path)', e.classification, e.code, e.statusCode].filter((x) => x !== undefined).join(' ');
+    counts.set(shape, (counts.get(shape) ?? 0) + 1);
+  }
+  return [...counts].slice(0, 8).map(([shape, n]) => ({ shape, n }));
 }

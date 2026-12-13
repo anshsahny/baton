@@ -64,3 +64,20 @@ describe('rate-limit matching', () => {
     expect(parseRetryAfter(null)).toBeUndefined();
   });
 });
+
+describe('edgeScopedErrors', () => {
+  it('returns the dropped edges only when every error is about a single unavailable item', async () => {
+    const { edgeScopedErrors } = await import('../src/core/graphResponse');
+    const at = (...path: Array<string | number>) => ({ message: '', path });
+    const loader = { message: '', path: ['jira_issuesByIds'], classification: 'DataFetchingException', code: 'ISSUE_UNAVAILABLE', statusCode: 404 };
+    expect(edgeScopedErrors([loader, at('f', 'edges', 3, 'node'), at('f', 'edges', 1, 'node')], 'f')).toEqual([1, 3]);
+    expect(edgeScopedErrors([{ ...loader, code: undefined, statusCode: 403 }, at('f', 'edges', 0, 'node')], 'f')).toEqual([0]);
+    expect(edgeScopedErrors([loader], 'f')).toBeNull();
+    expect(edgeScopedErrors([{ ...loader, statusCode: 500, code: 'INTERNAL' }, at('f', 'edges', 0, 'node')], 'f')).toBeNull();
+    expect(edgeScopedErrors([{ ...loader, classification: 'ValidationError' }, at('f', 'edges', 0, 'node')], 'f')).toBeNull();
+    expect(edgeScopedErrors([at('f', 'edges', 3, 'node'), at('f', 'pageInfo')], 'f')).toBeNull();
+    expect(edgeScopedErrors([{ message: 'x' }], 'f')).toBeNull();
+    expect(edgeScopedErrors([{ message: 'Too many requests', path: ['f', 'edges', 0] }], 'f')).toBeNull();
+    expect(edgeScopedErrors([], 'f')).toBeNull();
+  });
+});
