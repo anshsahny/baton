@@ -345,3 +345,33 @@ Other Phase 0 deviations:
 - The deployed spike resolvers are debug-only (arbitrary as-user GraphQL, an unscoped KVS prefix read) and are deleted in Phase 1.
 
 **Category:** Software Teams (confirmed by Ansh, 2026-12-13).
+
+## Phase 1: Skeleton, graph client and raw context (2026-12-13)
+
+Deployed v8.0.0 → v8.4.0 to development. The scope change made v8 a major version; the demo-site install was upgraded with `--confirm-scopes`, and Jira + Confluence stay one installation.
+
+### What was verified on the demo site
+- Raw context (dev) as Ansh, v8.3.0: **58 items from 7 of 15 queries in 3.2 s** (workItem 4, page 1, team 20, project 16, goal 17). Logs show every query's outcome, page count and `atl-request-id`; `atlassianUserWorkQuery` paged 4 × 25 (98 nodes). No retries were needed: no rate limit was hit with 15 queries in parallel.
+- The schema snapshot and recorded fixtures came through the dev log dump and were reassembled offline.
+- Not re-checked on the site: v8.4.0 only removes the three failing role-filtered queries below. Tab URL routing and the dark theme were not reported back.
+
+### Surprises
+- **`roles` filters fail intermittently** on `atlassianUserWorkItems` and `atlassianUserGoalsAndProjects`. Shape: HTTP 200, `data: { <field>: null }`, errors `OperationNotSupported` ("An operation is not implemented: In evaluation not implemented yet") plus `NullValueInNonNullableField`. Observed runs:
+  - Work items CREATED + `since` P365D: failed 2 of 2 with `first: 25`, passed 2 of 2 with `first: 5`.
+  - Work items UPDATED + P90D failed 2 of 2; UPDATED + P3650D passed once. ASSIGNED + P365D failed once (it returned an empty result without error in Phase 0, for a user with no TWG items).
+  - Goals and projects with OWNS or CONTRIBUTES (no `since` argument on that field) failed 2 of 2.
+  - `atlassianUserContent` with CREATED / WATCHES / MENTIONED worked in every run.
+  - **Decision:** Baton doesn't use those role filters. `atlassianUserWorkQuery` returns the work items, goals and projects anyway, and goals/projects carry `owner`. Worth reporting to Atlassian before submission if there's time.
+- **The schema says `since: String!` is required** on `atlassianUserWorkItems`, but a query without it returned data. We follow the schema, not the leniency.
+- **`window` (calendar events, Loom meetings) accepts `P30D`.** The docs don't define it; both returned empty without error (no calendar or Loom data on the demo site).
+- **Forge drops log output past roughly 156 KB per invocation:** a 266 KB dump stopped after chunk 26 of 45. Dev dumps are now gzip + base64 (the schema is 3 chunks).
+- **Two error-as-200 shapes:** a bad operation name gives `data: null`; a server-side failure gives `data: { field: null }`. Both are errors under "success = data present AND no errors".
+- Blog posts have no URL field in the TWG schema.
+- The schema has 289 types; `User` is an interface (`id`, `name`), so person sub-selections are `{ id name }`.
+- The deploy stays eligible for Runs on Atlassian with `permissions.content.styles: unsafe-inline` (needed by Atlaskit).
+- The Rovo skill (`rovo:skill` handoff-planner) and its manifest passed lint and deploy; it hasn't been exercised in chat yet (Phase 8).
+
+### How to refresh the schema and fixtures
+1. On the Baton page (development), open Raw context (dev): click **Snapshot schema to logs** and **Record fixtures to logs**.
+2. `source scripts/env.sh && forge logs -e development --since 15m -n 500 > "$TMPDIR/baton-logs.txt"`
+3. `node scripts/fixtures-from-logs.mjs "$TMPDIR/baton-logs.txt"`. It writes `test/fixtures/twg-schema.json` and `test/fixtures/twg/recorded/*.json`, replacing account IDs, names, emails, the site host, cloud ID and org ID. Read the result before committing; `test/recorded.test.ts` fails on leftovers.
