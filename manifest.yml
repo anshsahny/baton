@@ -5,6 +5,10 @@ modules:
       resolver:
         function: resolver
       title: Baton
+  llm:
+    - key: baton-llm
+      model:
+        - claude
   consumer:
     - key: spike-c-consumer
       queue: spike-c

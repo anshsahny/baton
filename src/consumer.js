@@ -1,6 +1,7 @@
 // Phase 0 Spike C only (throwaway): can an async-events consumer call Teamwork Graph as the user?
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { runTask } from './spikeE';
 
 const op = (name) => `Baton_${name}`;
 
@@ -35,6 +36,15 @@ async function probe(label, fn) {
 
 export async function handler(event, context) {
   const started = Date.now();
+  // Spike E: an LLM call inside the consumer (no user context needed)
+  if (event.body.kind === 'llm') {
+    const { runId, task, model, pushedAt } = event.body;
+    const result = await runTask(task, model);
+    const record = { ...result, via: 'consumer', queueToStartSeconds: Math.round((started - pushedAt) / 1000), hasPrincipal: !!context?.principal?.accountId };
+    console.log(`SPIKEE ${runId} consumer ${JSON.stringify(record)}`);
+    await kvs.set(`spikeE:${runId}:consumer:${model}`, record, { ttl: { value: 7, unit: 'DAYS' } });
+    return;
+  }
   const { runId, n, pushedAt } = event.body;
   const accountId = context?.principal?.accountId;
   const userAri = accountId ? `ari:cloud:identity::user/${accountId}` : null;

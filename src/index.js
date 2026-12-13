@@ -3,6 +3,7 @@ import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { Queue } from '@forge/events';
 import { kvs, WhereConditions } from '@forge/kvs';
+import { listModels, runTask } from './spikeE';
 
 const resolver = new Resolver();
 const spikeQueue = new Queue({ key: 'spike-c' });
@@ -45,6 +46,19 @@ resolver.define('confCreatePage', async ({ payload }) => {
   } catch (e) {
     return { thrown: String(e?.message || e) };
   }
+});
+
+// Spike E: Forge LLM from a resolver (25 s limit) and from the consumer (up to 300 s here).
+resolver.define('llmList', async () => listModels());
+resolver.define('llmTask', async ({ payload }) => runTask(payload.task, payload.model));
+resolver.define('llmConsumerStart', async ({ payload }) => {
+  const { runId, task, model } = payload;
+  const { jobId } = await spikeQueue.push({ body: { kind: 'llm', runId, task, model, pushedAt: Date.now() } });
+  return { jobId };
+});
+resolver.define('kvsPrefix', async ({ payload }) => {
+  const res = await kvs.query().where('key', WhereConditions.beginsWith(payload.prefix)).getMany();
+  return res.results.map((r) => r.value);
 });
 
 resolver.define('spikeCResult', async ({ payload }) => {
