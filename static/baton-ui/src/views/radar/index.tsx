@@ -614,7 +614,7 @@ function HowItWorks() {
       </Heading>
       <Text size="small" color="color.text.subtle">
         An open epic is held by everyone assigned to its work items. “Only” means that is one person; “mostly” means one person has at least 3 in 4 of them. A page is held by everyone who edited it,
-        from Teamwork Graph or the page’s history, and its owner. Impact goes up with open, in-progress, urgent and blocking work, and for runbooks, on-call guides and decision records. An open shadow
+        from Teamwork Graph or the page’s history, and its owner; the space’s home page isn’t checked. Impact goes up with open, in-progress, urgent and blocking work, and for runbooks, on-call guides and decision records. An open shadow
         task doesn’t count yet; once it’s done, its assignee counts as a second holder.
       </Text>
     </Stack>

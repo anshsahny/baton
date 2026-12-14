@@ -399,13 +399,16 @@ async function stepWork(s: RadarScan): Promise<StepState> {
 async function stepPages(s: RadarScan): Promise<StepState> {
   const space = s.input.space!;
   if (!s.pending) {
-    const r = await conf.recentSpacePages(space.id, MAX_PAGES + 1);
+    const [r, sp] = await Promise.all([conf.recentSpacePages(space.id, MAX_PAGES + 2), conf.getSpace(space.id)]);
     if (!r.ok) {
       s.input.gaps.push(`Couldn't list the pages in ${space.key} (${r.status}).`);
       return { status: 'failed', error: `${r.status}: ${r.error}` };
     }
-    const list = r.data.results.slice(0, MAX_PAGES);
-    if (r.data.results.length > MAX_PAGES) s.input.gaps.push(`Checked the ${MAX_PAGES} most recently edited pages in ${space.key}.`);
+    // The space's home page is its front door, made for whoever created the space: not knowledge to lose.
+    const homeId = sp.ok && sp.data.homepageId ? String(sp.data.homepageId) : null;
+    const all = r.data.results.filter((p) => String(p.id) !== homeId);
+    const list = all.slice(0, MAX_PAGES);
+    if (all.length > MAX_PAGES) s.input.gaps.push(`Checked the ${MAX_PAGES} most recently edited pages in ${space.key}.`);
     const site = s.input.siteUrl ?? originOf(r.data._links?.base);
     s.input.pages = list.map((p): RadarPage => ({
       id: String(p.id),

@@ -707,7 +707,7 @@ Two minor deploys to development (9.14.0, then 9.15.0 to fix the links; see Surp
 
 ## Phase 7: Bus-factor radar (2026-12-13)
 
-One minor deploy to development (9.17.0). No manifest or scope changes. The scan reads with `read:jira-work`, `read:jira-user`, `read:page:confluence`, `read:space:confluence` and the graph page and user scopes Baton already had. The shadow task uses `write:jira-work`. Still eligible for Runs on Atlassian.
+Two minor deploys to development (9.17.0, then 9.18.0 to leave out the space's home page; see Surprises). No manifest or scope changes. The scan reads with `read:jira-work`, `read:jira-user`, `read:page:confluence`, `read:space:confluence` and the graph page and user scopes Baton already had. The shadow task uses `write:jira-work`. Still eligible for Runs on Atlassian.
 
 ### What was verified
 - **Unit tests:**
@@ -727,7 +727,18 @@ One minor deploy to development (9.17.0). No manifest or scope changes. The scan
   - Create task, after which the row shows "Shadow planned";
   - light and dark modes.
   - Screenshots 23–29 are in `docs/screens/`.
-- **Not yet seen on the demo site:** nothing about the radar has run there yet. It needs a fresh demo workspace (see Design notes), then a scan and one Plan a shadow, checked in `forge logs`.
+- **On the demo site (9.17.0, Ansh, checked in `forge logs`):**
+  - **Demo workspace:** Ansh removed it and created it again with teammates: PHX3, space PHX, 28/28 work items, in 34.1 s of server time. The issues step logged "24 created, each under its epic", so E5 was made after the stories and its children in a second bulk call.
+  - **Scan:** 3.3 s in all. It checked 5 open epics, 23 work items and 9 pages (3 from Teamwork Graph, 6 from page history), with no gaps.
+  - **Flags:** 11 (10 only, 1 mostly). The 10 expected ones appeared in the expected order: PHX3-25 only Cassi; the incident review, runbook and on-call pages; PHX3-2 mostly Ansh (4 of 5); the three ADRs; onboarding and the API page. The extra one was the space's home page (low; see Surprises).
+  - **Bars:** Ansh 9 only (8 without the home page) and 1 mostly; Cassi 1 only.
+  - **Plan a shadow** on PHX3-25: `radar.shadow` created PHX3-29 under the epic and assigned, in 1.8 s. Ansh checked it in Jira.
+  - **Scan again** found the one shadow task, left it out of the epic's 23 work items, and kept the row as "Shadow planned". No second task was made.
+- **Still to confirm on 9.18.0:** a rescan that shows 10 flags and 8 pages.
+- **Not tested on the site:**
+  - A shadow for a page, and finishing a shadow so its assignee counts as a second holder (both are unit-tested).
+  - A project with more than 40 epics or pages.
+  - Solo mode.
 
 ### Design notes
 - **What counts as holding something:**
@@ -768,3 +779,11 @@ One minor deploy to development (9.17.0). No manifest or scope changes. The scan
     - low: onboarding and the API page.
   - In solo mode, all 13 are mine.
 - **Shared ADF builders** moved from `handoverContent.ts` to `src/core/adf.ts`, so the shadow task's description uses the same safe builders (https links only).
+
+### Surprises
+- **The space's home page was flagged.**
+  - Confluence makes it when the space is created, so only its creator has edited it. It came out as low, with "Updated today" as its only reason.
+  - It's the space's front page, not knowledge only one person has. From 9.18.0 the scan reads the space's `homepageId` and leaves that page out before checking editors.
+  - The "How Baton decides" text says so.
+- **Teamwork Graph had page contributors for only 3 of 9 pages, about 5 minutes after seeding.** The other 6 came from page history. The page-versions fallback is needed, not just a safety net.
+
