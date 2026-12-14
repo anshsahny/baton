@@ -734,7 +734,7 @@ Two minor deploys to development (9.17.0, then 9.18.0 to leave out the space's h
   - **Bars:** Ansh 9 only (8 without the home page) and 1 mostly; Cassi 1 only.
   - **Plan a shadow** on PHX3-25: `radar.shadow` created PHX3-29 under the epic and assigned, in 1.8 s. Ansh checked it in Jira.
   - **Scan again** found the one shadow task, left it out of the epic's 23 work items, and kept the row as "Shadow planned". No second task was made.
-- **Still to confirm on 9.18.0:** a rescan that shows 10 flags and 8 pages.
+- **Rescan on 9.18.0 (Ansh, checked in `forge logs`):** 10 flags (9 only, 1 mostly, 5 high) from 5 epics, 23 work items and 8 pages (2 from Teamwork Graph, 6 from page history). The home page is gone, the other 10 are unchanged, PHX3-29 still counts as the shadow, there are no gaps, and it took 3.2 s.
 - **Not tested on the site:**
   - A shadow for a page, and finishing a shadow so its assignee counts as a second holder (both are unit-tested).
   - A project with more than 40 epics or pages.
