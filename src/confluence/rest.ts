@@ -66,6 +66,22 @@ export const createSpace = (args: { key: string; name: string; description: stri
     body: { key: args.key, name: args.name, description: { value: args.description, representation: 'plain' } },
   });
 
+export interface ConfluencePageInfo {
+  id: string | number;
+  title: string;
+  status?: string;
+  authorId?: string;
+  ownerId?: string | null;
+  version?: { number?: number; createdAt?: string; authorId?: string };
+  _links?: { webui?: string };
+}
+
+/** Scope: read:page:confluence. The most recently edited current pages in a space, with their latest version. */
+export const recentSpacePages = (spaceId: string, limit: number) =>
+  call<{ results: ConfluencePageInfo[]; _links?: { next?: string; base?: string } }>(
+    route`/wiki/api/v2/spaces/${spaceId}/pages?limit=${limit}&sort=${'-modified-date'}&status=${'current'}`,
+  );
+
 /** Pages in a space (first 250; the demo space has 9). */
 export const listSpacePages = async (spaceId: string) => {
   const r = await call<{ results: Array<{ id: string | number; title: string }> }>(route`/wiki/api/v2/spaces/${spaceId}/pages?limit=${250}`);

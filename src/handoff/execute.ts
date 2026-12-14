@@ -119,7 +119,7 @@ async function prepare(viewer: string, id: string): Promise<Prepared | { error: 
   return { rec, items, current, content: contentFor(pack, review, items) };
 }
 
-async function confluenceSpaces(): Promise<HandOverPreview['confluence']> {
+export async function confluenceSpaces(): Promise<HandOverPreview['confluence']> {
   const access = await conf.checkConfluenceAccess();
   if (access.access !== 'ok') return { access: access.access, spaces: [], ...(access.message ? { message: access.message } : {}) };
   const r = await conf.listSpaces(50);
@@ -406,7 +406,7 @@ function pageUrl(exec: Execution, p: { _links?: { webui?: string; base?: string 
 }
 
 /** The site's address for links people open (never the API gateway; see `originOf`). */
-async function siteUrl(): Promise<string | undefined> {
+export async function siteUrl(): Promise<string | undefined> {
   const r = await jira.serverInfo();
   return r.ok ? originOf(r.data.baseUrl) : undefined;
 }

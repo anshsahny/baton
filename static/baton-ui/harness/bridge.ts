@@ -4,6 +4,7 @@
 // Scenarios: list (default), list-empty, list-loading, wizard, progress, ai-pending, review,
 // save-error, failed, missing, live (the whole flow, simulated), handing-over, handed-over,
 // panel (the issue panel, as the person who ran the handoff) and panel-viewer (as a new owner).
+// Radar: radar, radar-empty, radar-scanning, radar-clear (harness/radar.ts).
 // From review or live, "Hand over…" opens the confirmation in an iframe, as Forge's modal does, and
 // running it is simulated by harness/run.ts.
 
@@ -11,6 +12,7 @@ import { setGlobalTheme } from '@atlaskit/tokens/set-global-theme';
 import { pendingAi, type Pack } from '../../../src/core/handoff';
 import type { HandoffView } from '../../../src/shared/defs';
 import { buildDemo, IDS, listViews, PEOPLE, ReviewStore, steps, SUBJECT, view as viewOf } from './data';
+import { radarHandlers } from './radar';
 import { panel, preview, retry, runAll, start, step, viewOf as runView, type Run } from './run';
 
 const params = new URLSearchParams(location.search);
@@ -32,6 +34,10 @@ const START: Record<string, string> = {
   'handed-over': `/handoffs/${IDS.review}`,
   failed: `/handoffs/${IDS.failed}`,
   missing: `/handoffs/${IDS.missing}`,
+  radar: '/radar',
+  'radar-empty': '/radar',
+  'radar-scanning': '/radar',
+  'radar-clear': '/radar',
 };
 
 // The live scenario: a handoff that gathers step by step, analyses, then gets its AI part.
@@ -84,6 +90,7 @@ async function getHandoffView(id: string): Promise<unknown> {
 }
 
 const handlers: Record<string, (p: Record<string, unknown>) => Promise<unknown>> = {
+  ...radarHandlers(scenario),
   getAppInfo: async () => ({ environmentType: 'DEVELOPMENT', devTools: false }),
   getMe: async () => SUBJECT,
   searchPeople: async ({ query }) => {

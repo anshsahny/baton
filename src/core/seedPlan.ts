@@ -210,6 +210,35 @@ export interface BulkCreateResponse {
 }
 
 /** Bulk create lists successes in request order, skipping the failed element numbers. */
+/**
+ * The fixture's items in creation order, so Jira's keys follow the fixture: the epics listed before
+ * any other item (their own step), then everything else in order. An epic listed later (E5) is made
+ * where it stands, and its children wait for the next bulk call, since a child must name its parent's key.
+ */
+export function creationPlan(issues: readonly SeedIssue[]): { epics: SeedIssue[]; rest: SeedIssue[] } {
+  const firstOther = issues.findIndex((i) => i.type !== 'Epic');
+  const cut = firstOther < 0 ? issues.length : firstOther;
+  return { epics: issues.slice(0, cut), rest: issues.slice(cut) };
+}
+
+/** Items split into bulk calls: a call ends before an item whose parent is in that same call. */
+export function creationWaves<T extends { id: string; parent?: string }>(items: readonly T[]): T[][] {
+  const waves: T[][] = [];
+  let wave: T[] = [];
+  let ids = new Set<string>();
+  for (const item of items) {
+    if (item.parent && ids.has(item.parent)) {
+      waves.push(wave);
+      wave = [];
+      ids = new Set();
+    }
+    wave.push(item);
+    ids.add(item.id);
+  }
+  if (wave.length) waves.push(wave);
+  return waves;
+}
+
 export function mapBulkResult(requested: readonly string[], res: BulkCreateResponse): { created: Record<string, { id: string; key: string }>; failed: Array<{ fixtureId: string; message: string }> } {
   const failedIdx = new Map<number, string>();
   for (const e of res.errors ?? []) {

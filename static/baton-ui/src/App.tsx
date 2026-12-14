@@ -10,7 +10,8 @@ import { useForgeHistory } from './useForgeHistory';
 import { HandoffsView } from './views/handoffs';
 import { ConfirmHandoff } from './views/handoffs/ConfirmHandoff';
 import { IssuePanelView } from './views/IssuePanel';
-import { RadarView } from './views/Radar';
+import { RadarView } from './views/radar';
+import { PlanShadow } from './views/radar/PlanShadow';
 import { RawContextView } from './views/RawContext';
 import { SetupView } from './views/Setup';
 
@@ -75,9 +76,10 @@ function GlobalPage() {
 }
 
 /** What a Baton modal is opened with (see `openConfirmHandoff`). */
-export type ModalContext = { kind: 'confirm-handoff'; id: string };
+export type ModalContext = { kind: 'confirm-handoff'; id: string } | { kind: 'plan-shadow'; projectId: string; flagId: string };
 
 export function App({ moduleKey, modal }: { moduleKey: string; modal?: ModalContext }) {
   if (modal?.kind === 'confirm-handoff') return <ConfirmHandoff id={modal.id} />;
+  if (modal?.kind === 'plan-shadow') return <PlanShadow projectId={modal.projectId} flagId={modal.flagId} />;
   return moduleKey === ISSUE_PANEL_KEY ? <IssuePanelView /> : <GlobalPage />;
 }

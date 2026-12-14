@@ -5,22 +5,7 @@
 
 import { firstName, type Decision, type Person, type Risk } from './handoff';
 import { decisionsFor, executionCounts, formatDate, formatDay, markerText, REASON_PHRASE, risksFor, type Execution, type ItemTask } from './execute';
-
-type Node = Record<string, unknown>;
-
-// ---- ADF ----
-
-const text = (t: string, marks?: Node[]): Node | null => (t ? { type: 'text', text: t, ...(marks ? { marks } : {}) } : null);
-const strong = (t: string) => text(t, [{ type: 'strong' }]);
-const em = (t: string) => text(t, [{ type: 'em' }]);
-const safeHref = (u: string | undefined) => (u && /^https:\/\/[^\s"<>]+$/.test(u) ? u : undefined);
-const link = (t: string, href: string | undefined, marks: Node[] = []) => (safeHref(href) ? text(t, [...marks, { type: 'link', attrs: { href: safeHref(href) } }]) : text(t, marks.length ? marks : undefined));
-const mention = (p: Person): Node => ({ type: 'mention', attrs: { id: p.accountId, text: `@${p.name}` } });
-const para = (...content: Array<Node | null>): Node => ({ type: 'paragraph', content: content.filter(Boolean) });
-const heading = (level: number, t: string): Node => ({ type: 'heading', attrs: { level }, content: [text(t)] });
-const bullets = (lines: Array<Array<Node | null>>): Node => ({ type: 'bulletList', content: lines.map((l) => ({ type: 'listItem', content: [para(...l)] })) });
-const quote = (t: string): Node => ({ type: 'blockquote', content: [para(text(t))] });
-const doc = (content: Node[]): Node => ({ type: 'doc', version: 1, content });
+import { bullets, doc, em, heading, link, mention, para, quote, safeHref, strong, text, type Node } from './adf';
 
 function context(exec: Execution): string {
   return `${REASON_PHRASE[exec.reason]}${exec.lastDay ? `, last day ${formatDay(exec.lastDay)}` : ''}`;

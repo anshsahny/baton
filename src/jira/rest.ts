@@ -43,6 +43,16 @@ export const searchIssues = (jql: string, fields: string[], maxResults = 50, nex
     ? call<{ issues: JiraIssue[]; nextPageToken?: string }>(route`/rest/api/3/search/jql?jql=${jql}&fields=${fields.join(',')}&maxResults=${maxResults}&nextPageToken=${nextPageToken}`)
     : call<{ issues: JiraIssue[]; nextPageToken?: string }>(route`/rest/api/3/search/jql?jql=${jql}&fields=${fields.join(',')}&maxResults=${maxResults}`);
 
+/** Scope: read:jira-work. Like searchIssues, with one issue property returned on each issue. */
+export const searchWithProperty = (jql: string, fields: string[], property: string, maxResults = 50) =>
+  call<{ issues: Array<JiraIssue & { properties?: Record<string, unknown> }>; nextPageToken?: string }>(
+    route`/rest/api/3/search/jql?jql=${jql}&fields=${fields.join(',')}&maxResults=${maxResults}&properties=${property}`,
+  );
+
+/** Scope: read:jira-work. Projects the user can browse (the radar reads any of them). */
+export const browsableProjects = () =>
+  call<{ values: Array<JiraProject & { archived?: boolean }> }>(route`/rest/api/3/project/search?orderBy=${'name'}&maxResults=${50}`);
+
 // ---- Handoff gathering (read-only, as the user) ----
 
 /** Scope: read:jira-work. Estimated count; the JQL must be bounded (e.g. by assignee). */
@@ -80,7 +90,8 @@ export const updateComment = (key: string, id: string, body: unknown, notifyUser
  */
 export const serverInfo = () => call<{ baseUrl?: string }>(route`/rest/api/3/serverInfo`);
 
-export const createIssue = (fields: Record<string, unknown>) => call<{ id: string; key: string; self?: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields } });
+export const createIssue = (fields: Record<string, unknown>, properties?: Array<{ key: string; value: unknown }>) =>
+  call<{ id: string; key: string; self?: string }>(route`/rest/api/3/issue`, { method: 'POST', body: { fields, ...(properties?.length ? { properties } : {}) } });
 
 /** Write: approved UI flows only (the Handoff work item's description). Scope: write:jira-work. */
 export const editIssue = (key: string, fields: Record<string, unknown>) => call<null>(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields } }, [200, 204]);

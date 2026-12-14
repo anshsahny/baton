@@ -38,7 +38,7 @@ interface BlobHead {
   bytes: number;
 }
 
-async function putBlob(key: string, value: unknown): Promise<number> {
+export async function putBlob(key: string, value: unknown): Promise<number> {
   const json = JSON.stringify(value);
   const parts = splitChunks(gzipSync(Buffer.from(json, 'utf8')).toString('base64'), CHUNK);
   // Chunks first, then the head, so a reader never sees a head without its chunks.
@@ -49,7 +49,7 @@ async function putBlob(key: string, value: unknown): Promise<number> {
   return json.length;
 }
 
-async function getBlob<T>(key: string): Promise<T | undefined> {
+export async function getBlob<T>(key: string): Promise<T | undefined> {
   const head = await kvs.get<BlobHead>(key);
   if (!head) return undefined;
   const parts = await Promise.all(Array.from({ length: head.chunks }, (_, i) => kvs.get<string>(`${key}:${i}`)));
@@ -80,19 +80,21 @@ export async function appendAudit(id: string, entries: readonly AuditEntry[]): P
  * One run step at a time per handoff (two tabs, or a double click). Expires on its own, so a step that
  * dies can't block the handoff for longer than a resolver can run.
  */
-export async function takeRunLock(id: string): Promise<boolean> {
+export async function takeLock(key: string, seconds = 40): Promise<boolean> {
   try {
-    await kvs.set(`handoff-run-lock:${id}`, { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 40, unit: 'SECONDS' } });
+    await kvs.set(key, { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: seconds, unit: 'SECONDS' } });
     return true;
   } catch (e) {
-    const held = await kvs.get(`handoff-run-lock:${id}`).catch(() => undefined);
+    const held = await kvs.get(key).catch(() => undefined);
     if (held) return false;
     // Not a held lock: a storage error. Log it and go on rather than blocking the run.
-    console.warn(JSON.stringify({ event: 'handoff.lock', id, error: String((e as Error)?.message ?? e).slice(0, 200) }));
+    console.warn(JSON.stringify({ event: 'store.lock', key: key.split(':')[0], error: String((e as Error)?.message ?? e).slice(0, 200) }));
     return true;
   }
 }
-export const releaseRunLock = (id: string) => kvs.delete(`handoff-run-lock:${id}`).catch(() => undefined);
+export const releaseLock = (key: string) => kvs.delete(key).catch(() => undefined);
+export const takeRunLock = (id: string) => takeLock(`handoff-run-lock:${id}`);
+export const releaseRunLock = (id: string) => releaseLock(`handoff-run-lock:${id}`);
 
 /** The reviewer's choices: small (only changes from the defaults), so one plain key. */
 const reviewKey = (id: string) => `handoff-review:${id}`;

@@ -9,6 +9,8 @@ import {
   buildIssueFields,
   chooseKey,
   issuesNeedingStatus,
+  creationPlan,
+  creationWaves,
   mapBulkResult,
   newSeedState,
   nextStep,
@@ -168,26 +170,31 @@ async function createIssues(s: SeedState, me: string, wanted: SeedIssue[]): Prom
   );
   const meta = new Map(metaEntries);
   const now = new Date();
-  const bodies = items.map((issue) => {
-    const issueTypeId = typeIds[issue.type]!;
-    return { fields: buildIssueFields(issue, { projectId: s.project!.id, issueTypeId, me, teammates: s.teammates, created: s.issues, fields: meta.get(issueTypeId) ?? [], now, label: LABEL }) };
-  });
-  const res = await jira.bulkCreateIssues(bodies);
-  if (!res.ok) return failed(`Jira couldn't create work items (${res.status}): ${res.error}`);
-  const { created, failed: bad } = mapBulkResult(
-    items.map((i) => i.id),
-    res.data as BulkCreateResponse,
-  );
-  Object.assign(s.issues, created);
-  if (bad.length) return failed(`${bad.length} of ${items.length} work items failed: ${bad.map((b) => `${b.fixtureId} ${b.message}`).join('; ')}`);
-  const withParent = bodies.filter((b) => b.fields.parent).length;
+  let withParent = 0;
+  // In fixture order; a child waits for the call after its parent's, so it can name the parent's key.
+  for (const wave of creationWaves(items)) {
+    const bodies = wave.map((issue) => {
+      const issueTypeId = typeIds[issue.type]!;
+      return { fields: buildIssueFields(issue, { projectId: s.project!.id, issueTypeId, me, teammates: s.teammates, created: s.issues, fields: meta.get(issueTypeId) ?? [], now, label: LABEL }) };
+    });
+    const res = await jira.bulkCreateIssues(bodies);
+    if (!res.ok) return failed(`Jira couldn't create work items (${res.status}): ${res.error}`);
+    const { created, failed: bad } = mapBulkResult(
+      wave.map((i) => i.id),
+      res.data as BulkCreateResponse,
+    );
+    Object.assign(s.issues, created);
+    if (bad.length) return failed(`${bad.length} of ${wave.length} work items failed: ${bad.map((b) => `${b.fixtureId} ${b.message}`).join('; ')}`);
+    withParent += bodies.filter((b) => b.fields.parent).length;
+  }
   const needParent = items.filter((i) => i.parent).length;
   const parentNote = needParent ? (withParent === needParent ? ', each under its epic' : `; ${needParent - withParent} not linked to an epic (no parent field on the create screen)`) : '';
   return done(`${items.length} created${adopted ? `, ${adopted} found from an earlier run` : ''}${parentNote}`);
 }
 
-const stepEpics = (s: SeedState, me: string) => createIssues(s, me, fixture.issues.filter((i) => i.type === 'Epic' && !s.issues[i.id]));
-const stepIssues = (s: SeedState, me: string) => createIssues(s, me, fixture.issues.filter((i) => i.type !== 'Epic' && !s.issues[i.id]));
+const ORDER = creationPlan(fixture.issues);
+const stepEpics = (s: SeedState, me: string) => createIssues(s, me, ORDER.epics.filter((i) => !s.issues[i.id]));
+const stepIssues = (s: SeedState, me: string) => createIssues(s, me, ORDER.rest.filter((i) => !s.issues[i.id]));
 
 // Links and statuses are cosmetic: failures are reported but don't block the workspace.
 async function stepLinks(s: SeedState): Promise<StepRecord> {

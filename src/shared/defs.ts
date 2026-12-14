@@ -10,11 +10,13 @@ import type { ConfluenceAccess } from '../core/rest';
 import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
 import type { ContextItem } from '../core/types';
+import type { Exposure, FlagKind, Level, Radar, RadarFlag, RadarPersonRow, RadarStepId, ShadowCandidate } from '../core/busfactor';
 
 export type { CheckStatus, DiagnosticCheck };
 export type { ItemChange, DecisionChange, Review };
 export type { AuditEntry, Execution, ExecutionCounts, ExecutionState, ItemAction, ItemTask };
 export type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSummary, Pack, PackAi, Person, SummaryLine };
+export type { Exposure, FlagKind, Level, Radar, RadarFlag, RadarPersonRow, RadarStepId, ShadowCandidate };
 
 export interface HandoffView {
   id: string;
@@ -80,6 +82,49 @@ export interface HandOverPreview {
   comment?: { key: string; text: string };
   /** Why it can't run yet. */
   blockers: string[];
+}
+
+/** A bus-factor scan while it runs (Phase 7). */
+export interface RadarScanView {
+  id: string;
+  startedAt: string;
+  project: Place;
+  space: Place | null;
+  steps: Array<{ id: RadarStepId; label: string; status: 'pending' | 'done' | 'failed' | 'skipped'; summary?: string; error?: string; ms?: number }>;
+  done: boolean;
+}
+
+/** The radar tab: where it can look, the last result for the chosen project, and any scan in progress. */
+export interface RadarHome {
+  places: {
+    projects: Place[];
+    confluence: { access: ConfluenceAccess; message?: string; spaces: Place[] };
+    defaultProjectId?: string;
+    /** null: no space (chosen last time, or none to offer). */
+    defaultSpaceId: string | null;
+  };
+  radar: Radar | null;
+  scan: RadarScanView | null;
+}
+
+/** What "Plan a shadow" will create. */
+export interface ShadowPlan {
+  flag: RadarFlag;
+  project: Place;
+  by: Person;
+  issueType?: string;
+  summary: string;
+  blockers: string[];
+}
+
+export interface ShadowResult {
+  key: string;
+  url?: string;
+  assignee?: Person;
+  /** It was already planned: nothing new was created. */
+  existing: boolean;
+  notes: string[];
+  radar: Radar;
 }
 
 /** The Baton panel on a Handoff work item. */
@@ -229,6 +274,15 @@ export type Defs = {
   retryHandOver: (args: { id: string }) => HandoffView | ResolverError;
   /** Development only: runs every step again from scratch, to check nothing is made twice. */
   replayHandOver: (args: { id: string }) => HandoffView | ResolverError;
+  /** The radar tab. `projectId` picks which project's last result to show. */
+  getRadar: (args: { projectId?: string }) => RadarHome | ResolverError;
+  /** Starts a scan as the user. `spaceId: null` = Jira only. Then call radarStep until `done`. */
+  startRadarScan: (args: { projectId: string; spaceId: string | null }) => RadarScanView | ResolverError;
+  radarStep: () => { scan: RadarScanView; radar?: Radar; busy?: boolean } | ResolverError;
+  /** What "Plan a shadow" will create for one flag. Changes nothing. */
+  getShadowPlan: (args: { projectId: string; flagId: string }) => ShadowPlan | ResolverError;
+  /** Creates the shadow task as the user, after they confirm in the dialog. */
+  planShadow: (args: { projectId: string; flagId: string; accountId: string }) => ShadowResult | ResolverError;
   /** The issue panel: the handoff this work item tracks, if any. */
   getHandoffPanel: () => HandoffPanel | ResolverError;
   /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */

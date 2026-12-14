@@ -15,9 +15,9 @@ interface FixtureIssue {
 }
 
 const issues = phoenix.issues as FixtureIssue[];
+/** The key the seeder gives an item: it creates them in fixture order, so E1–E4 are PHX-1…4 and S1 is PHX-5 (as on the demo site). */
 export const keyOf = (issueId: string) => `PHX-${issues.findIndex((i) => i.id === issueId) + 1}`;
 
-/** The key the seeder gives an item: epics E1–E4 are PHX-1…4, then S1 is PHX-5 (as on the demo site). */
 /** Every seeded comment and page as a document; `C8` is written by someone else, to test authorship. */
 export function demoDocuments(subject = SUBJECT): SourceDoc[] {
   const comments: SourceDoc[] = phoenix.comments.map((c, n) => ({

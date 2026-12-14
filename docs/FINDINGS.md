@@ -704,3 +704,67 @@ Two minor deploys to development (9.14.0, then 9.15.0 to fix the links; see Surp
   - That link was in three places: the Baton page, the handover page's "Tracked in" line, and all 15 comments ("tracked in PHX2-25").
   - Fixed in 9.15.0: the site's address now comes from `serverInfo.baseUrl`.
   - The development re-run check repairs that first run: it finds PHX2-25 and the page again and rewrites them, and updates the 15 comments in place, because their links differ.
+
+## Phase 7: Bus-factor radar (2026-12-13)
+
+One minor deploy to development (9.17.0). No manifest or scope changes. The scan reads with `read:jira-work`, `read:jira-user`, `read:page:confluence`, `read:space:confluence` and the graph page and user scopes Baton already had. The shadow task uses `write:jira-work`. Still eligible for Runs on Atlassian.
+
+### What was verified
+- **Unit tests:**
+  - `test/busfactor.test.ts` (16 tests):
+    - the seeded workspace ranks as expected;
+    - solo mode (all work mine, no suggestions);
+    - an open shadow (still flagged) and a finished one (no longer flagged);
+    - pages whose editors can't be read;
+    - an inactive holder, the page owner, app accounts and overdue work;
+    - the shadow task's description.
+  - `test/seedPlan.test.ts`: the seeder's creation order keeps the demo keys (2 new tests).
+  - `npm run verify`: 284 tests, the UI build and `forge lint`, all clean.
+- **Locally, in the preview harness** (the seeded workspace through the real ranking, simulated scan and Jira):
+  - not scanned, scanning, results and nothing found;
+  - filtering by person and by kind;
+  - the Plan a shadow dialog (an iframe, as Forge's modal is), with its live description preview;
+  - Create task, after which the row shows "Shadow planned";
+  - light and dark modes.
+  - Screenshots 23–29 are in `docs/screens/`.
+- **Not yet seen on the demo site:** nothing about the radar has run there yet. It needs a fresh demo workspace (see Design notes), then a scan and one Plan a shadow, checked in `forge logs`.
+
+### Design notes
+- **What counts as holding something:**
+  - An open epic is held by everyone assigned to its work items.
+  - "Only them" means one person. "Mostly them" means one person has at least 3 in 4 of 4 or more items.
+  - A page is held by everyone who edited it, plus its owner. Editors come from the graph's page contributors, or from the page's versions when the graph has nothing yet.
+  - A page whose editors can't be read isn't flagged; the scan says how many there were.
+  - App accounts never count.
+- **Impact** ranks open, in-progress, high-priority, due-soon and blocking work, and runbooks, on-call guides, incident reviews and decision records. It goes up when the holder is inactive. Every point shows as a chip on the row. The rules are in `src/core/busfactor.ts`.
+- **Goals are left out**, a departure from PLAN.md:
+  - Every goal has exactly one owner, so "one owner" would flag every goal.
+  - The demo workspace has no goals to check against.
+  - "Recent views" isn't used either; recent updates stand in for it.
+- **The scan runs as the user, from the page, in three steps** (work, pages, people), like the handoff run:
+  - Each `radarStep` call does what fits in about 11 s, and the page calls again until it's done.
+  - A KVS lock (`radar-lock:<user>`, 40 s) stops two tabs scanning at once.
+  - There's no queue consumer: a consumer has no user (Spike C), and the graph only answers as a user.
+  - The result is cached per user and project (`radar:<user>:<projectId>`, plus `radar-latest:<user>`) for the Rovo action in Phase 8.
+  - It's shown only for a project the user can still browse.
+- **Plan a shadow is the radar's only write.** It happens only in the dialog, after the user presses Create task, and as that user.
+  - The dialog shows the exact summary, place, assignee, label and description first.
+  - The task gets the `baton-shadow` label and issue property, and goes under the epic when the flag is an epic.
+  - If Jira refuses the parent or the assignee, Baton creates the task without it and says so.
+  - If an open shadow for the same item already exists, Baton returns it rather than making another (lock `radar-shadow-lock:<project>:<flag>`, 30 s).
+  - Each one is logged as `radar.shadow` and recorded in `radar-audit:<user>`.
+  - An open shadow keeps the item on the radar. Once the task is done, its assignee counts as a second holder.
+  - Shadow tasks are never counted as an epic's work.
+- **Suggested shadows:**
+  - People who work on the epic, on linked work, or elsewhere in the project. For a page, people on the related epic or who edit other pages.
+  - Fewer points for anyone already holding things alone.
+  - Each suggestion shows its reasons.
+- **Demo data:**
+  - `phoenix.json` gains an epic held only by the third teammate: E5 "Chargeback evidence packs", with 3 items, one high priority and due in 8 days. Before this, every single point of failure was the person leaving.
+  - The seeder now creates items in fixture order. The 4 leading epics come first, then everything else. A new bulk call starts where a child's parent was made in the same call. So S1 is still PHX-5, and E5 is PHX-25.
+  - With 3 teammates, the seeded workspace gives 10 flags:
+    - high: E5 (only the third teammate); the incident review, the runbook and the on-call page (only me); and E2 (mostly me, 4 of 5 items);
+    - medium: the 3 ADRs;
+    - low: onboarding and the API page.
+  - In solo mode, all 13 are mine.
+- **Shared ADF builders** moved from `handoverContent.ts` to `src/core/adf.ts`, so the shadow task's description uses the same safe builders (https links only).

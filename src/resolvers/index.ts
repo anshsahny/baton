@@ -15,6 +15,7 @@ import { getHandoff, listHandoffs, NotFound, runNextStep as runNextHandoffStep, 
 import { handoffPanel, previewHandOver, replayHandOver, retryHandOver, runHandOverStep, startHandOver } from '../handoff/execute';
 import { bulkUsers, getMyself, searchUsers } from '../jira/rest';
 import { getDemoWorkspace, removeDemoWorkspace, runNextStep } from '../seed/demoWorkspace';
+import { getRadarHome, getShadowPlan, planShadow, runRadarStep, startScan } from '../radar/scan';
 import type { Defs, QueryStat, RawContextResult } from '../shared/defs';
 
 type Ctx = Request['context'];
@@ -139,6 +140,33 @@ export const handler = makeResolver<Defs>({
     if (!context.accountId) return { error: 'No signed-in user in this context.' };
     if (!devToolsAllowed(context)) return { error: 'Development tool.' };
     return notFoundAsError(() => replayHandOver(context.accountId, String(payload?.id ?? '')));
+  },
+
+  // ---- Bus-factor radar (Phase 7): reads as the user; "Plan a shadow" writes only after confirmation ----
+
+  async getRadar({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return getRadarHome(context.accountId, typeof payload?.projectId === 'string' ? payload.projectId : undefined);
+  },
+
+  async startRadarScan({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return startScan(context.accountId, context.cloudId, { projectId: payload?.projectId, spaceId: payload?.spaceId });
+  },
+
+  async radarStep({ context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return runRadarStep(context.accountId, devToolsAllowed(context));
+  },
+
+  async getShadowPlan({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return getShadowPlan(context.accountId, { projectId: payload?.projectId, flagId: payload?.flagId });
+  },
+
+  async planShadow({ payload, context }) {
+    if (!context.accountId) return { error: 'No signed-in user in this context.' };
+    return planShadow(context.accountId, { projectId: payload?.projectId, flagId: payload?.flagId, accountId: payload?.accountId });
   },
 
   async getHandoffPanel({ context }) {

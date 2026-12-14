@@ -14,6 +14,8 @@ import {
   resolveAssignee,
   resolveIssueTypes,
   seedProgress,
+  creationPlan,
+  creationWaves,
   spaceSafeToDelete,
   STEPS,
   linkRepair,
@@ -28,12 +30,32 @@ describe('phoenix fixture', () => {
   const ids = new Set(fixture.issues.map((i) => i.id));
 
   it('has the planned size', () => {
-    expect(fixture.issues.filter((i) => i.type === 'Epic')).toHaveLength(4);
-    expect(fixture.issues.filter((i) => i.type !== 'Epic')).toHaveLength(20);
+    // Four epics for the handoff story, plus one held only by a teammate for the bus-factor radar.
+    expect(fixture.issues.filter((i) => i.type === 'Epic')).toHaveLength(5);
+    expect(fixture.issues.filter((i) => i.type !== 'Epic')).toHaveLength(23);
     expect(fixture.comments).toHaveLength(25);
     expect(fixture.comments.filter((c) => c.decision)).toHaveLength(8);
     expect(fixture.pages).toHaveLength(8);
     expect(fixture.links.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('creates items in fixture order, so the demo keys stay put', () => {
+    const { epics, rest } = creationPlan(fixture.issues);
+    expect(epics.map((i) => i.id)).toEqual(['E1', 'E2', 'E3', 'E4']);
+    // S1 is still PHX-5; E5 comes after S20 (PHX-25), its children after it.
+    expect(rest[0].id).toBe('S1');
+    expect(rest.findIndex((i) => i.id === 'E5') + epics.length + 1).toBe(25);
+    const waves = creationWaves(rest);
+    expect(waves.map((w) => w.length)).toEqual([21, 3]);
+    expect(waves[1].every((i) => i.parent === 'E5')).toBe(true);
+    expect(waves.flat()).toEqual(rest);
+  });
+
+  it('splits bulk calls only where a parent would be in the same call', () => {
+    const at = (id: string, parent?: string) => ({ id, ...(parent ? { parent } : {}) });
+    expect(creationWaves([at('a'), at('b', 'x'), at('c')]).map((w) => w.map((i) => i.id))).toEqual([['a', 'b', 'c']]);
+    expect(creationWaves([at('e'), at('a', 'e'), at('f'), at('b', 'f'), at('c', 'e')]).map((w) => w.map((i) => i.id))).toEqual([['e'], ['a', 'f'], ['b', 'c']]);
+    expect(creationWaves([])).toEqual([]);
   });
 
   it('references only issues that exist, with epics as parents', () => {
@@ -192,7 +214,7 @@ describe('progress, indexing and removal', () => {
   state.space = { id: '77', key: 'PHX', homepageId: '899' };
 
   it('counts what exists', () => {
-    expect(seedProgress(state, fixture)).toEqual({ issues: [2, 24], links: [0, 6], comments: [0, 25], pages: [2, 8] });
+    expect(seedProgress(state, fixture)).toEqual({ issues: [2, 28], links: [0, 6], comments: [0, 25], pages: [2, 8] });
   });
 
   it('reports which seeded items the graph has indexed, matching on ARI resource ids', () => {

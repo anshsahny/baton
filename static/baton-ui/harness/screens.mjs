@@ -158,6 +158,26 @@ try {
   await confirm();
   await shot('20-confirm-dark', { full: false });
 
+  // Phase 7: the bus-factor radar, a scan, and "Plan a shadow".
+  await open('scenario=radar-empty', 'Not scanned yet');
+  await shot('23-radar-not-scanned', { full: false });
+  await open('scenario=radar-scanning', 'Scanning Phoenix Payments');
+  await shot('24-radar-scanning', { full: false });
+  await open('scenario=radar', 'Who holds the most alone');
+  await shot('25-radar');
+  await evaluate(`document.querySelector('button[aria-label="Plan a shadow for Chargeback evidence packs"]').click()`);
+  await waitFor(`${dialog}?.body.innerText.includes('Suggested steps')`);
+  await sleep(500);
+  await shot('26-plan-shadow', { full: false });
+  await evaluate(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Create task').click()`);
+  await waitFor(hasText('Shadow planned: PHX-'), 10000);
+  await evaluate('window.scrollTo(0, 0)');
+  await shot('27-shadow-planned', { full: false });
+  await open('scenario=radar&theme=dark', 'Who holds the most alone');
+  await shot('28-radar-dark', { full: false });
+  await open('scenario=radar-clear', 'depends on one person');
+  await shot('29-radar-clear', { full: false });
+
   await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 600, deviceScaleFactor: 1, mobile: false });
   await open('scenario=panel', 'Open in Baton');
   await shot('21-panel-owner', { full: false, width: 420, height: 600 });

@@ -127,7 +127,7 @@ async function gatherJira(ctx: GatheredContext): Promise<StepOutcome> {
   return { summary: `${work.length} open items (${jiraOnly} not in Teamwork Graph yet), ${children.issues.length} items in their epics, ${linked.size} epics and linked items` };
 }
 
-function people(nodes: RawNode[], queryId: string): Person[] {
+export function people(nodes: RawNode[], queryId: string): Person[] {
   const out: Person[] = [];
   for (const n of nodes) {
     const item = normaliseNode(n, queryId, 'member');
