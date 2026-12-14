@@ -846,10 +846,13 @@ Five minor deploys to development: 9.19.0 (the actions, their descriptions and t
   - **In another agent:** Rovo Studio lists the skill under Skills → Connected apps → Baton as **`/baton-handoff-planner-dev`**. Ansh added it to a new agent, which planned Cassi's handoff the same way.
   - **Surprise:** that agent's calls arrived as MCP calls (`surface: "mcp"`, no agent in the context), not chat calls.
 - **9.23.0 over MCP:** `get-handoff-pack` "me" returned the saved handoff, "Only they know" from the PHX3 radar, and the first 3 of 15 decisions, each linked to its PHX3 comment.
-- **Not verified yet (Ansh):**
-  - On 9.23.0: people written as plain names in chat, and "Prepare my handoff" in one call.
-  - The agent on a work item (it costs Rovo credits).
-  - A screen capture for the video.
+- **Re-check on 9.23.0 (Ansh, checked in `forge logs`):** every answer was one call, and people were plain names with no made-up links.
+  - "Prepare my handoff" in Baton's agent: one `get-handoff-pack` (chat, 1.2 s, 23 KB) from his saved handoff, with "Only they know" and 3 of 15 decisions linked to PHX3 comments.
+  - "Who are our single points of failure?": one radar call (chat, 2.0 s), the same 10 flags.
+  - "Plan a handoff for Cassi Owens" in the Studio agent with the skill: one `get-handoff-pack` (MCP, 1.0 s). It ended with "Decisions are extracted only when you build the handoff in Baton" and the Start a handoff link.
+- **Not tested:**
+  - The agent on a work item: Spike F showed that surface, and it costs Rovo credits.
+  - A screen capture for the video, which is left for the video phase.
 
 ### Design notes
 - **Who:**
