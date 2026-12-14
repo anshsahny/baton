@@ -20,10 +20,11 @@ forge install --demo-site
 ```
 
 Layout:
-- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks, seeding plan, diagnostics, handoff packs: successor scoring, risks and sections, text extraction, decision verification, summary grounding, the reviewer's choices, the hand-over plan and its comment, work item and page content, and the bus-factor radar's ranking and shadow task), unit-tested with vitest and free of Forge imports.
+- `src/core/`: pure logic (response classification, retry, pagination, normalisation, scope checks, seeding plan, diagnostics, handoff packs: successor scoring, risks and sections, text extraction, decision verification, summary grounding, the reviewer's choices, the hand-over plan and its comment, work item and page content, the bus-factor radar's ranking and shadow task, and the Rovo actions' answers in `rovo.ts`), unit-tested with vitest and free of Forge imports.
 - `src/graph/`: the only code that calls the Teamwork Graph (`client.ts`), the curated queries Baton uses and their scopes.
 - `src/jira/`, `src/confluence/`: REST helpers, always as the signed-in user.
-- `src/resolvers/`, `src/actions/`, `src/queue/`: Custom UI resolvers, Rovo actions and background jobs.
+- `src/resolvers/`, `src/queue/`: Custom UI resolvers and background jobs.
+- `src/actions/`: the five Rovo actions, also served as the "Baton Context" MCP server. They only read, as the signed-in user, from a handoff the user built, the latest radar scan, or a live read that fits in about 12 s; every answer links back to Baton for any change.
 - `src/ai/`: the LLM part of a pack: decision extraction and the grounded summary (`analyse.ts`, tested with a fake LLM), prompts in `prompts/`, and the Forge LLM client.
 - `src/handoff/`: building a handoff (gathering as the signed-in user step by step, storage in the `handoff` custom entity plus KVS, and the background analysis) and running it (`execute.ts`): after the user confirms, it reassigns work, comments with context, creates the Handoff work item and the Confluence handover page, and records an audit log. Every step is safe to run again.
 - `src/radar/`: the bus-factor radar: the scan (as the signed-in user, step by step, cached per user and project) and Plan a shadow, its only write.

@@ -10,6 +10,8 @@ export interface JiraUser {
   accountType: string;
   displayName: string;
   active: boolean;
+  /** Only when the person's profile shows it to the caller. */
+  emailAddress?: string;
 }
 
 export interface JiraIssue {

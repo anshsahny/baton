@@ -181,7 +181,8 @@ export async function startScan(viewer: string, cloudId: string | undefined, cho
 }
 
 /** Runs the next part of the scan. The page calls it until `done`. */
-export async function runRadarStep(viewer: string, digest: boolean): Promise<{ scan: RadarScanView; radar?: Radar; busy?: boolean } | { error: string }> {
+/** `budgetMs`: how long the page step may keep checking editors before saving and returning (Rovo actions pass less). */
+export async function runRadarStep(viewer: string, digest: boolean, budgetMs = BUDGET_MS): Promise<{ scan: RadarScanView; radar?: Radar; busy?: boolean } | { error: string }> {
   if (!(await takeLock(`radar-lock:${viewer}`))) {
     const s = await getBlob<RadarScan>(scanKey(viewer));
     return s ? { scan: scanView(s), busy: true } : { error: 'No scan is running.' };
@@ -195,7 +196,7 @@ export async function runRadarStep(viewer: string, digest: boolean): Promise<{ s
     const started = Date.now();
     let state: StepState;
     try {
-      state = await STEPS[step](s);
+      state = await STEPS[step](s, Math.min(BUDGET_MS, Math.max(1_000, budgetMs)));
     } catch (e) {
       state = {
         status: 'failed',
@@ -281,7 +282,7 @@ function logDone(s: RadarScan, r: Radar, digest: boolean) {
 
 // ---- Steps ----
 
-const STEPS: Record<RadarStepId, (s: RadarScan) => Promise<StepState>> = {
+const STEPS: Record<RadarStepId, (s: RadarScan, budgetMs: number) => Promise<StepState>> = {
   work: stepWork,
   pages: stepPages,
   people: stepPeople,
@@ -396,7 +397,7 @@ async function stepWork(s: RadarScan): Promise<StepState> {
   };
 }
 
-async function stepPages(s: RadarScan): Promise<StepState> {
+async function stepPages(s: RadarScan, budgetMs = BUDGET_MS): Promise<StepState> {
   const space = s.input.space!;
   if (!s.pending) {
     const [r, sp] = await Promise.all([conf.recentSpacePages(space.id, MAX_PAGES + 2), conf.getSpace(space.id)]);
@@ -424,7 +425,7 @@ async function stepPages(s: RadarScan): Promise<StepState> {
   }
   const started = Date.now();
   const byId = new Map(s.input.pages.map((p) => [p.id, p]));
-  while (s.pending.length && Date.now() - started < BUDGET_MS) {
+  while (s.pending.length && Date.now() - started < budgetMs) {
     const batch = s.pending.splice(0, 6);
     await mapLimit(batch, 6, async (id) => {
       const page = byId.get(id)!;

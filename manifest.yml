@@ -30,9 +30,10 @@ modules:
       icon: resource:baton-ui;icon.svg
       prompt: resource:agent;prompt.md
       conversationStarters:
-        - What would we lose if Alana Grant left tomorrow?
-        - Prepare a handoff for Alana Grant
-        - Who is a single point of failure in my team?
+        - What would we lose if I left tomorrow?
+        - I'm going on leave next week. Prepare my handoff.
+        - Who could take over my open work?
+        - Who are our single points of failure?
       actions:
         - get-person-context
         - get-handoff-pack
@@ -51,78 +52,78 @@ modules:
           - get-handoff-pack
           - suggest-successors
           - get-decisions
-  # All actions are GET and read-only (CLAUDE.md). Phase 1 stubs; Phase 8 implements them.
+  # All actions are GET and read-only (CLAUDE.md): they run as the caller and link back to Baton for changes.
   action:
     - key: get-person-context
       name: Get person context
       function: action-person-context
       actionVerb: GET
       description: |
-        Summarise what a person owns, works on and knows about in Jira, Confluence and the Teamwork Graph,
-        as the signed-in user. Use it when asked what someone is working on or what they know.
+        What a person works on and knows now: open work, pages, goals, teams, what only they know and the
+        risks if they left. Read live as the signed-in user. Use for what someone works on or would leave behind.
       inputs:
         person:
           title: Person
           type: string
           required: false
-          description: Name, email or account ID of the person. Leave empty for the signed-in user.
+          description: The person's name, email or account ID. Use "me" or leave empty for the signed-in user.
     - key: get-handoff-pack
       name: Get handoff pack
       function: action-handoff-pack
       actionVerb: GET
       description: |
-        Get the handoff pack for a person who is leaving, going on leave or changing teams: what is at risk,
-        what already has an owner and what still needs one. Use it when asked to prepare or review a handoff.
+        The handoff pack for someone leaving, going on leave or changing teams: risks, items that need a new
+        owner and suggested successors. Use to prepare or review a handoff. Changes nothing; links to Baton.
       inputs:
         person:
           title: Person
           type: string
           required: true
-          description: Name, email or account ID of the person who is leaving.
+          description: The name, email or account ID of the person who is leaving, or "me".
     - key: suggest-successors
       name: Suggest successors
       function: action-successors
       actionVerb: GET
       description: |
-        Suggest who could take over a person's work, with the evidence for each suggestion.
-        Use it when asked who should pick up someone's work.
+        Suggest who could take over each piece of a person's work, with the reasons (same epic, linked work,
+        pages, teams, workload). Use when asked who should pick up someone's work or one of their items.
       inputs:
         person:
           title: Person
           type: string
           required: true
-          description: Name, email or account ID of the person whose work needs new owners.
+          description: The name, email or account ID of the person whose work needs new owners, or "me".
         workItem:
           title: Work item
           type: string
           required: false
-          description: Optional work item key, to suggest successors for one item only.
+          description: A work item key such as PHX-12, to suggest successors for that item only.
     - key: get-decisions
       name: Get decisions
       function: action-decisions
       actionVerb: GET
       description: |
-        List decisions a person made or recorded, each with a verbatim quote and a link to its source.
-        Use it when asked what someone decided or why something was done.
+        Decisions a person recorded in Jira comments and Confluence pages, each with its exact quote and source
+        link, from a handoff built in Baton. Use when asked what someone decided or why.
       inputs:
         person:
           title: Person
           type: string
           required: true
-          description: Name, email or account ID of the person.
+          description: The name, email or account ID of the person, or "me".
     - key: find-single-points-of-failure
       name: Find single points of failure
       function: action-spof
       actionVerb: GET
       description: |
-        Find work and knowledge that only one person holds, for a team, Jira space or Confluence space.
-        Use it when asked about bus factor or who the team depends on.
+        The epics and pages only one person knows (bus-factor radar), ranked by impact, with who holds each and
+        who could shadow them. Use for bus factor, single points of failure or who the team depends on.
       inputs:
-        scope:
-          title: Team or space
+        project:
+          title: Jira project
           type: string
           required: false
-          description: Team name, Jira space key or Confluence space key. Leave empty for the signed-in user's teams.
+          description: A Jira project key or name. Leave empty for the project the user last scanned in Baton.
   rovo:mcp:
     - key: baton-mcp
       name: Baton Context

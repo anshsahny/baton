@@ -787,3 +787,96 @@ Two minor deploys to development (9.17.0, then 9.18.0 to leave out the space's h
   - The "How Baton decides" text says so.
 - **Teamwork Graph had page contributors for only 3 of 9 pages, about 5 minutes after seeding.** The other 6 came from page history. The page-versions fallback is needed, not just a safety net.
 
+## Phase 8: Rovo agent, actions, skill and MCP (2026-12-14)
+
+Four minor deploys to development: 9.19.0 (the actions, their descriptions and the starters), then 9.20.0–9.22.0 (fixes found by calling the tools over MCP; see Surprises). There are no new scopes. The manifest changes are action descriptions, conversation starters, and the radar action's input renamed from `scope` to `project`. Still eligible for Runs on Atlassian.
+
+### What was verified
+- **Unit tests:**
+  - `test/rovo.test.ts` (17 tests) covers:
+    - who "me", a name, an email or an account ID means, and asking back when several people match;
+    - safe markdown;
+    - project matching;
+    - each answer: live, saved and partial;
+    - the reviewer's choices;
+    - one work item;
+    - decisions left out by the reviewer;
+    - comment links for older packs;
+    - links for work items found by Jira search;
+    - the radar, fresh and cached.
+  - Every answer is checked for https-only links and a size under 60 KB.
+  - `npm run verify`: 301 tests, the UI build and `forge lint`, all clean.
+- **Over MCP from Claude Code (9.19.0–9.21.0, as Ansh, checked in `forge logs`):** the "Baton Context" server at `mcp.atlassian.com/forge/<appId>`, all five tools. Each call logged `action.run` with `surface: "mcp"`.
+
+  | Call | Answer from | Time | Size |
+  |---|---|---|---|
+  | get-person-context "me" | live read (first, cold) | 9.2 s | 15 KB |
+  | get-handoff-pack "Cassi" | live read | 7.1 s | 12 KB |
+  | get-handoff-pack "me" | live read, reused from the call before | 2.1 s | 15 KB |
+  | suggest-successors "Cassi Owens", PHX3-26 | live read | 6.4 s | 2 KB |
+  | suggest-successors "Al" (Alana, 212 items) | live read, partial | 11.7 s | 25 KB |
+  | get-decisions "me" | saved handoff (handed over) | 1.8 s | 7–8 KB |
+  | find-single-points-of-failure (PHX3) | cached scan | 1.6–2.2 s | 8 KB |
+  | find-single-points-of-failure "MOBL" | scanned in the call | 3.2 s | 3 KB |
+  | find-single-points-of-failure "billing platform" | not found, with the projects to choose from | 1.8 s | 2 KB |
+
+  The answers matched the site:
+  - **Radar:** the same 10 flags as the radar page, with the shadow on PHX3-25.
+  - **Decisions:** 10 decisions with exact quotes, each linked to its comment.
+  - **Successors:** for PHX3-26, Ansh (medium), with reasons.
+
+  The deep links work: `https://<site>/jira/apps/<appId>/<envId>/handoffs/new`, `…/handoffs/<id>` and `…/radar`.
+- **Not verified yet (Ansh):**
+  - the four starters in Rovo chat, timed;
+  - the handoff-planner skill attached to another agent;
+  - the agent on a work item (it costs Rovo credits);
+  - a screen capture for the video.
+
+### Design notes
+- **Who:**
+  - The caller is always `context.principal`, never an input.
+  - `person` takes "me", a name, an email or an account ID, resolved with Jira user search.
+  - App accounts are refused.
+  - Several matches return `ambiguous` with up to 5 names, and the agent asks which one.
+- **Where answers come from**, in this order:
+  - **The newest handoff the user built for that person, if it isn't handed over yet.** It's used for the pack and successors, with the reviewer's choices.
+  - **A handed-over handoff** is used only for decisions, which stay true. A handed-over pack describes work as it was then, so pack and successors read live instead. Older handoffs never count, because the newest one replaced them.
+  - **Decisions come only from a handoff built in Baton**, where every quote was checked against its source. Without one, the action says how to get them.
+  - **Live read:** otherwise, Baton runs the handoff's gather steps (graph, Jira, pages, people; no documents or AI) as the user.
+    - The read stops starting steps about 10 s in. Skipped steps make the answer `partial` and are named in it.
+    - A complete read is kept for 15 minutes (`rovo-pack:<user>:<person>`), so the skill's follow-up calls reuse it.
+  - **Radar:** the user's cached scan for that project. Otherwise the action starts a scan (or resumes one) and runs its steps in the time left. If it doesn't finish, it answers `partial` and links to the radar page, which finishes it.
+- **Answers** are `{ status, message, markdown, baton, source, data }`:
+  - `markdown` is what the agent shows. Text is escaped, and links are https only.
+  - `source` says where the answer came from and when.
+  - `data` is compact JSON for MCP clients.
+  - Status is one of `ok`, `none`, `partial`, `ambiguous`, `not_found` or `error`; the agent prompt says what to do with each.
+- **Links:**
+  - Baton pages: `<site>/jira/apps/<appId>/<envId>/<route>`, from `getAppContext()` and the site's base URL.
+  - Comments: `/browse/<key>?focusedCommentId=<id>`.
+  - Work items found by Jira search (they have no graph URL): `/browse/<key>`.
+- **No writes:**
+  - The actions never change anything.
+  - Each answer ends with a link to the Baton page where the user reviews and hands over, or plans a shadow.
+  - The only state they keep is Baton's own cache: the live read, and a radar scan started for the user.
+- **Logs:**
+  - `action.run`: action, surface (`chat`, `work-item` or `mcp`), status, time, where the answer came from, and size.
+  - `action.gather`: each live step's time.
+  - `action.error`: failures.
+- **Starters** are generic, so they work on a judge's own site:
+  - "What would we lose if I left tomorrow?"
+  - "I'm going on leave next week. Prepare my handoff."
+  - "Who could take over my open work?"
+  - "Who are our single points of failure?"
+
+### Surprises
+- **`forge lint` limits an action's description to 255 characters.**
+  - The first error is that limit.
+  - The second error ("action required properties are…") only follows from the first, and went away with it.
+- **MCP clients keep the tool list they loaded when they connected.** After each redeploy, Claude Code still showed the old descriptions and the old `scope` input. The radar action accepts both `project` and `scope`.
+- **A ready handoff from an earlier demo was used after a newer one was handed over** (9.20.0 picked the newest handoff that wasn't handed over). From 9.21.0 only the newest handoff counts.
+- **Big workloads:**
+  - Alana has 212 open items on the demo site. Her live read reached about 10 s before the people step, so it was skipped.
+  - The people step is what looks up account types. Without it, an app account ("Automation for Jira") showed up among her suggestions. The answer says the step wasn't checked.
+  - The handoff wizard always runs that step, so this only affects quick Rovo answers for very busy people.
+- **The first graph call of a session was the slowest:** 4.3 s, against 1.5–1.8 s on later calls.
