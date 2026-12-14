@@ -5,7 +5,7 @@
 
 import { exposureText, type Radar, type RadarFlag } from './busfactor';
 import { safeHref } from './adf';
-import { SECTIONS, type Decision, type Pack, type PackItem, type Person, type Risk, type SectionId, type Suggestion } from './handoff';
+import { SECTIONS, type Decision, type Pack, type PackAi, type PackItem, type Person, type Risk, type SectionId, type Suggestion } from './handoff';
 import type { ReviewState } from './review';
 
 export type ActionStatus = 'ok' | 'none' | 'partial' | 'ambiguous' | 'not_found' | 'error';
@@ -173,14 +173,7 @@ export function personContextAnswer(pack: Pack, source: PackSource, extras: Pers
   if (commitments.length) parts.push(`Goals and commitments:\n${commitments.slice(0, 5).map((i) => `- ${itemLine(i)}`).join('\n')}${more(5, commitments.length, 'item')}`);
   if (teams.length) parts.push(`Teams: ${teams.slice(0, 8).map((t) => md(t.title)).join(', ')}${teams.length > 8 ? ` and ${teams.length - 8} more` : ''}.`);
   const held = extras.heldAlone;
-  if (held?.flags.length) {
-    parts.push(
-      `Only they know (bus-factor radar for ${md(placeName(held.radar.project))}, scanned ${age(held.radar.scannedAt, now)}):\n${held.flags
-        .slice(0, 6)
-        .map((f) => `- **${cap(f.level)}** · ${mdLink(itemLabel({ key: f.key, title: f.title }), f.url)}: ${md(exposureText(f))}`)
-        .join('\n')}${more(6, held.flags.length, 'item')}`,
-    );
-  }
+  if (held?.flags.length) parts.push(heldAloneBlock(held, now));
   if (pack.risks.length) parts.push(`If they left tomorrow: ${plural(pack.risks.length, 'risk')}, ${high} high. Get the handoff pack for the details.`);
   parts.push(`${mdLink(extras.baton.label, extras.baton.url)}${gapsLine(pack)}`);
   return {
@@ -202,6 +195,16 @@ export function personContextAnswer(pack: Pack, source: PackSource, extras: Pers
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+type HeldAlone = NonNullable<PersonContextExtras['heldAlone']>;
+
+/** What the person holds alone, from the viewer's latest radar scan. */
+function heldAloneBlock(held: HeldAlone, now: Date): string {
+  return `Only they know (bus-factor radar for ${md(placeName(held.radar.project))}, scanned ${age(held.radar.scannedAt, now)}):\n${held.flags
+    .slice(0, 6)
+    .map((f) => `- **${cap(f.level)}** · ${mdLink(itemLabel({ key: f.key, title: f.title }), f.url)}: ${md(exposureText(f))}`)
+    .join('\n')}${more(6, held.flags.length, 'item')}`;
+}
+
 // ---- get-handoff-pack ----
 
 /** The successor the handoff would use: the reviewer's choice, else Baton's first suggestion. */
@@ -219,7 +222,14 @@ function riskLine(r: Risk, pack: Pack): string {
   return `- **${cap(r.severity)}** · ${md(r.title)}${r.detail ? `: ${md(r.detail)}` : ''}${item?.url ? ` (${mdLink(item.key ?? 'open', item.url)})` : ''}`;
 }
 
-export function handoffPackAnswer(pack: Pack, source: PackSource, links: { baton: ActionLink }, now: Date, review?: ReviewState): ActionResult {
+export interface HandoffPackLinks {
+  baton: ActionLink;
+  siteUrl?: string;
+  heldAlone?: HeldAlone;
+}
+
+/** Everything a handoff needs in one answer, so an agent can plan one with a single call. */
+export function handoffPackAnswer(pack: Pack, source: PackSource, links: HandoffPackLinks, now: Date, review?: ReviewState): ActionResult {
   const who = pack.subject;
   const items = needing(pack, review);
   const withOwner = items.filter((i) => chosen(i, review).person);
@@ -229,6 +239,7 @@ export function handoffPackAnswer(pack: Pack, source: PackSource, links: { baton
   if (source.kind === 'handoff' && (source.reason || source.lastDay)) parts.push(`${md(source.reason ?? '')}${source.lastDay ? ` · last day ${day(source.lastDay)}` : ''}`.replace(/^ · /, ''));
   if (pack.solo) parts.push(pack.soloHint ? md(pack.soloHint) : 'Nobody else is connected to this work, so Baton has no one to suggest.');
   if (pack.risks.length) parts.push(`Top risks:\n${pack.risks.slice(0, 6).map((r) => riskLine(r, pack)).join('\n')}${more(6, pack.risks.length, 'risk')}`);
+  if (links.heldAlone?.flags.length) parts.push(heldAloneBlock(links.heldAlone, now));
   if (items.length) {
     parts.push(
       `Needs a new owner:\n${items
@@ -241,8 +252,13 @@ export function handoffPackAnswer(pack: Pack, source: PackSource, links: { baton
     );
   }
   const ai = pack.ai;
-  if (source.kind === 'handoff' && ai?.decisions.length) parts.push(`Decisions: ${plural(ai.decisions.length, 'verified decision')} recorded. Ask for the decisions to see the quotes.`);
-  else if (source.kind === 'live') parts.push('Decisions are extracted only when you build the handoff in Baton.');
+  const decisions = source.kind === 'handoff' && ai ? keptDecisions(ai, review) : [];
+  if (source.kind === 'live') parts.push('Decisions are extracted only when you build the handoff in Baton.');
+  else if (ai?.status === 'pending') parts.push('Baton is still reading their comments and pages for decisions. Ask again in a minute.');
+  else if (decisions.length) {
+    const rest = decisions.length - 3;
+    parts.push(`Decisions they recorded, each quoted word for word:\n${decisions.slice(0, 3).map((d) => decisionLine(d, links.siteUrl)).join('\n')}${rest > 0 ? `\n- …and ${plural(rest, 'more decision')}: ask for the decisions to see them all.` : ''}`);
+  } else if (ai) parts.push(ai.decisionsStatus === 'failed' || ai.status === 'unavailable' ? "Baton couldn't read decisions for this handoff." : 'Baton found no decisions it could quote word for word.');
   parts.push(`${mdLink(links.baton.label, links.baton.url)}: reassigning work, comments and the handover page happen there, after you review them.${gapsLine(pack)}`);
   return {
     status: source.kind === 'live' && source.skipped.length ? 'partial' : 'ok',
@@ -252,12 +268,14 @@ export function handoffPackAnswer(pack: Pack, source: PackSource, links: { baton
     source,
     data: {
       person: who,
-      counts: { needOwner: items.length, withSuggestion: withOwner.length, risks: pack.risks.length, highRisks: high.length, decisions: ai?.decisions.length ?? 0 },
+      counts: { needOwner: items.length, withSuggestion: withOwner.length, risks: pack.risks.length, highRisks: high.length, decisions: decisions.length },
       risks: pack.risks.slice(0, 15).map((r) => ({ severity: r.severity, kind: r.kind, title: r.title, detail: r.detail })),
       items: items.slice(0, 30).map((i) => {
         const c = chosen(i, review);
         return { ...compactItem(i), successor: c.person?.name ?? null, ...(c.byReviewer ? { chosenByReviewer: true } : c.suggestion ? { confidence: c.suggestion.confidence } : {}) };
       }),
+      ...(links.heldAlone?.flags.length ? { heldAlone: links.heldAlone.flags.slice(0, 10).map(compactFlag) } : {}),
+      ...(decisions.length ? { decisions: decisions.slice(0, 5).map((d) => compactDecision(d, links.siteUrl)) } : {}),
     },
   };
 }
@@ -343,6 +361,20 @@ function decisionSource(d: Decision, siteUrl?: string): string {
   return mdLink(label, decisionUrl(d, siteUrl));
 }
 
+/** The decisions the reviewer kept (all of them until a reviewer drops one). */
+function keptDecisions(ai: PackAi, review?: ReviewState): Decision[] {
+  return ai.decisions.filter((d) => review?.decisions[d.id] !== false);
+}
+
+function decisionLine(d: Decision, siteUrl?: string): string {
+  return `- **${md(d.decision).replace(/\.$/, '')}**: “${md(d.quote)}” (${decisionSource(d, siteUrl)}${d.createdAt ? `, ${day(d.createdAt)}` : ''})`;
+}
+
+function compactDecision(d: Decision, siteUrl?: string) {
+  const url = decisionUrl(d, siteUrl);
+  return { decision: d.decision, quote: d.quote, source: d.sourceKind === 'comment' ? `Comment on ${d.key ?? d.sourceTitle}` : d.sourceTitle, ...(url ? { url } : {}), ...(d.key ? { key: d.key } : {}), ...(d.createdAt ? { date: d.createdAt.slice(0, 10) } : {}) };
+}
+
 /** Only from a handoff built in Baton: every quote was found word for word in its source. */
 export function decisionsAnswer(pack: Pack, source: Extract<PackSource, { kind: 'handoff' }>, links: { baton: ActionLink; siteUrl?: string }, now: Date, review?: ReviewState): ActionResult {
   const who = pack.subject;
@@ -356,7 +388,7 @@ export function decisionsAnswer(pack: Pack, source: Extract<PackSource, { kind: 
       source,
     };
   }
-  const decisions = ai.decisions.filter((d) => review?.decisions[d.id] !== false);
+  const decisions = keptDecisions(ai, review);
   if (!decisions.length) {
     const why = ai.decisionsStatus === 'failed' || ai.status === 'unavailable' ? (ai.note ? ` ${md(ai.note)}` : ' The AI step failed.') : ` Baton read ${plural(ai.documents, 'comment or page', 'comments and pages')} and found none it could quote word for word.`;
     return {
@@ -367,7 +399,7 @@ export function decisionsAnswer(pack: Pack, source: Extract<PackSource, { kind: 
       source,
     };
   }
-  const lines = decisions.slice(0, 12).map((d) => `- **${md(d.decision).replace(/\.$/, '')}**: “${md(d.quote)}” (${decisionSource(d, links.siteUrl)}${d.createdAt ? `, ${day(d.createdAt)}` : ''})`);
+  const lines = decisions.slice(0, 12).map((d) => decisionLine(d, links.siteUrl));
   return {
     status: 'ok',
     message: `${plural(decisions.length, 'decision')}, each quoted word for word from its source.`,
@@ -381,7 +413,7 @@ export function decisionsAnswer(pack: Pack, source: Extract<PackSource, { kind: 
     source,
     data: {
       person: who,
-      decisions: decisions.slice(0, 30).map((d) => ({ decision: d.decision, quote: d.quote, source: d.sourceKind === 'comment' ? `Comment on ${d.key ?? d.sourceTitle}` : d.sourceTitle, ...(decisionUrl(d, links.siteUrl) ? { url: decisionUrl(d, links.siteUrl) } : {}), ...(d.key ? { key: d.key } : {}), ...(d.createdAt ? { date: d.createdAt.slice(0, 10) } : {}) })),
+      decisions: decisions.slice(0, 30).map((d) => compactDecision(d, links.siteUrl)),
     },
   };
 }

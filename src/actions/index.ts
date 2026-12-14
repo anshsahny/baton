@@ -58,24 +58,31 @@ const action =
     return result;
   };
 
+/** What the person holds alone in the viewer's latest radar scan, if any. */
+async function heldAlone(viewer: string, accountId: string) {
+  const home = await getRadarHome(viewer).catch(() => undefined);
+  const radar = home && !('error' in home) ? home.radar : null;
+  const flags = radar ? radar.flags.filter((f) => f.holder.accountId === accountId) : [];
+  return radar && flags.length ? { radar, flags } : undefined;
+}
+
 const handoffLink = (id: string | undefined, name: string) => (id ? batonLink(`/handoffs/${id}`, `Open your handoff for ${name} in Baton`) : batonLink('/handoffs/new', `Start a handoff for ${name} in Baton`));
 
 export const getPersonContext = action('get-person-context', async (payload, call) => {
   const who = await resolvePerson(payload.person, call);
   if (isResult(who)) return who;
   // What they hold now: always a live read (or one from the last 15 minutes), plus the latest radar scan.
-  const [found, home, saved] = await Promise.all([livePack(call, who.person), getRadarHome(call.viewer).catch(() => undefined), savedHandoff(call.viewer, who.person.accountId, 'open')]);
-  const radar = home && !('error' in home) ? home.radar : null;
-  const held = radar ? radar.flags.filter((f) => f.holder.accountId === who.person.accountId) : [];
+  const [found, held, saved] = await Promise.all([livePack(call, who.person), heldAlone(call.viewer, who.person.accountId), savedHandoff(call.viewer, who.person.accountId, 'open')]);
   const baton = await handoffLink(saved?.id, who.person.name);
-  return personContextAnswer(found.pack, found.source, { baton, ...(radar && held.length ? { heldAlone: { radar, flags: held } } : {}) }, new Date());
+  return personContextAnswer(found.pack, found.source, { baton, ...(held ? { heldAlone: held } : {}) }, new Date());
 });
 
 export const getHandoffPack = action('get-handoff-pack', async (payload, call) => {
   const who = await resolvePerson(payload.person, call);
   if (isResult(who)) return who;
-  const found = await packFor(call, who.person);
-  return handoffPackAnswer(found.pack, found.source, { baton: await handoffLink(found.handoffId, who.person.name) }, new Date(), found.review);
+  // One call for a whole handoff: the pack, what they hold alone, and the first decisions.
+  const [found, held] = await Promise.all([packFor(call, who.person), heldAlone(call.viewer, who.person.accountId)]);
+  return handoffPackAnswer(found.pack, found.source, { baton: await handoffLink(found.handoffId, who.person.name), siteUrl: await site(), ...(held ? { heldAlone: held } : {}) }, new Date(), found.review);
 });
 
 export const suggestSuccessors = action('suggest-successors', async (payload, call) => {

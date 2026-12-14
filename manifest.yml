@@ -72,8 +72,8 @@ modules:
       function: action-handoff-pack
       actionVerb: GET
       description: |
-        The handoff pack for someone leaving, going on leave or changing teams: risks, items that need a new
-        owner and suggested successors. Use to prepare or review a handoff. Changes nothing; links to Baton.
+        A whole handoff for someone leaving, going on leave or changing teams: risks, what only they know, items
+        needing a new owner with successors, and recorded decisions. Use to prepare or review a handoff.
       inputs:
         person:
           title: Person

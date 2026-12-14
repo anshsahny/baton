@@ -26,6 +26,8 @@ const BATON = { label: 'Start a handoff for Sam Rivera in Baton', url: 'https://
 const LIVE: PackSource = { kind: 'live', builtAt: NOW.toISOString(), cached: false, skipped: [] };
 const SAVED: Extract<PackSource, { kind: 'handoff' }> = { kind: 'handoff', handoffId: 'h1', status: 'ready to review', builtAt: NOW.toISOString(), reason: 'Going on leave', lastDay: '2026-12-19' };
 const pack = (): Pack => buildPack(demoContext(), { now: NOW });
+const decision = (id: string, quote: string): Decision => ({ id, decision: `Decision ${id}`, quote, sourceId: `comment:${id}`, sourceKind: 'comment', sourceTitle: 'Retry soft-declined card payments', key: 'PHX-5', url: 'https://example.atlassian.net/browse/PHX-5?focusedCommentId=1' });
+const ai = (over: Partial<PackAi> = {}): PackAi => ({ status: 'ready', startedAt: NOW.toISOString(), decisionsStatus: 'ok', decisions: [decision('d1', 'We retry soft declines three times.'), decision('d2', 'Hard declines are never retried.')], documents: 12, rejected: 1, summaryStatus: 'ok', calls: [], inputTokens: 0, outputTokens: 0, ...over });
 
 /** Every link is https, and the whole answer stays far below Rovo's output limit. */
 function wellFormed(r: ActionResult) {
@@ -143,6 +145,26 @@ describe('get-handoff-pack', () => {
     expect(r.markdown).toMatch(new RegExp(`${first.key} [^\\n]*→ Cassi Moreau \\(your choice\\)`));
     expect(r.markdown).not.toContain(`[${second.key} `);
   });
+
+  it('holds a whole handoff in one answer: what only they know and the first decisions', () => {
+    const radar = buildRadar(seededRadarInput(ME, [ADA, ALANA, CASSI], NOW), NOW);
+    const mine = radar.flags.filter((f) => f.holder.accountId === ME.accountId);
+    const four = ['d1', 'd2', 'd3', 'd4'].map((id) => decision(id, `Quote ${id}.`));
+    const p = { ...pack(), ai: ai({ decisions: four }) };
+    const review = effectiveReview(p, { version: 1, items: {}, decisions: { d2: false } });
+    const r = handoffPackAnswer(p, SAVED, { baton: BATON, heldAlone: { radar, flags: mine } }, NOW, review);
+    expect(r.markdown).toContain('Only they know (bus-factor radar for Phoenix Payments (PHX), scanned just now):');
+    expect(r.markdown).toContain('Decisions they recorded, each quoted word for word:\n- **Decision d1**: “Quote d1.” ([comment on PHX-5](https://example.atlassian.net/browse/PHX-5?focusedCommentId=1))');
+    expect(r.markdown).not.toContain('Quote d2.');
+    expect(r.markdown).not.toContain('more decision');
+    expect(r.data?.counts).toMatchObject({ decisions: 3 });
+    expect((r.data?.decisions as unknown[]).length).toBe(3);
+    const pending = handoffPackAnswer({ ...p, ai: ai({ status: 'pending' }) }, SAVED, { baton: BATON }, NOW);
+    expect(pending.markdown).toContain('Baton is still reading their comments and pages for decisions.');
+    const many = handoffPackAnswer({ ...p, ai: ai({ decisions: [...four, decision('d5', 'Quote d5.')] }) }, SAVED, { baton: BATON }, NOW);
+    expect(many.markdown).toContain('- …and 2 more decisions: ask for the decisions to see them all.');
+    wellFormed(r);
+  });
 });
 
 describe('suggest-successors', () => {
@@ -165,9 +187,6 @@ describe('suggest-successors', () => {
 });
 
 describe('get-decisions', () => {
-  const decision = (id: string, quote: string): Decision => ({ id, decision: `Decision ${id}`, quote, sourceId: `comment:${id}`, sourceKind: 'comment', sourceTitle: 'Retry soft-declined card payments', key: 'PHX-5', url: 'https://example.atlassian.net/browse/PHX-5?focusedCommentId=1' });
-  const ai = (over: Partial<PackAi> = {}): PackAi => ({ status: 'ready', startedAt: NOW.toISOString(), decisionsStatus: 'ok', decisions: [decision('d1', 'We retry soft declines three times.'), decision('d2', 'Hard declines are never retried.')], documents: 12, rejected: 1, summaryStatus: 'ok', calls: [], inputTokens: 0, outputTokens: 0, ...over });
-
   it('quotes verified decisions with their source, leaving out ones the reviewer dropped', () => {
     const p = { ...pack(), ai: ai() };
     const review = effectiveReview(p, { version: 1, items: {}, decisions: { d2: false } });

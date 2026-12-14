@@ -789,11 +789,11 @@ Two minor deploys to development (9.17.0, then 9.18.0 to leave out the space's h
 
 ## Phase 8: Rovo agent, actions, skill and MCP (2026-12-14)
 
-Four minor deploys to development: 9.19.0 (the actions, their descriptions and the starters), then 9.20.0–9.22.0 (fixes found by calling the tools over MCP; see Surprises). There are no new scopes. The manifest changes are action descriptions, conversation starters, and the radar action's input renamed from `scope` to `project`. Still eligible for Runs on Atlassian.
+Five minor deploys to development: 9.19.0 (the actions, their descriptions and the starters), 9.20.0–9.22.0 (fixes found by calling the tools over MCP), then 9.23.0 (fixes found in Rovo chat: one call per handoff, and no invented links; see Surprises). There are no new scopes. The manifest changes are action descriptions, conversation starters, and the radar action's input renamed from `scope` to `project`. Still eligible for Runs on Atlassian.
 
 ### What was verified
 - **Unit tests:**
-  - `test/rovo.test.ts` (17 tests) covers:
+  - `test/rovo.test.ts` (18 tests) covers:
     - who "me", a name, an email or an account ID means, and asking back when several people match;
     - safe markdown;
     - project matching;
@@ -803,9 +803,10 @@ Four minor deploys to development: 9.19.0 (the actions, their descriptions and t
     - decisions left out by the reviewer;
     - comment links for older packs;
     - links for work items found by Jira search;
-    - the radar, fresh and cached.
+    - the radar, fresh and cached;
+    - a whole handoff in one answer, with what only they know and the first decisions.
   - Every answer is checked for https-only links and a size under 60 KB.
-  - `npm run verify`: 301 tests, the UI build and `forge lint`, all clean.
+  - `npm run verify`: 302 tests, the UI build and `forge lint`, all clean.
 - **Over MCP from Claude Code (9.19.0–9.21.0, as Ansh, checked in `forge logs`):** the "Baton Context" server at `mcp.atlassian.com/forge/<appId>`, all five tools. Each call logged `action.run` with `surface: "mcp"`.
 
   | Call | Answer from | Time | Size |
@@ -826,11 +827,29 @@ Four minor deploys to development: 9.19.0 (the actions, their descriptions and t
   - **Successors:** for PHX3-26, Ansh (medium), with reasons.
 
   The deep links work: `https://<site>/jira/apps/<appId>/<envId>/handoffs/new`, `…/handoffs/<id>` and `…/radar`.
+- **Rovo chat on 9.22.0 (Ansh, checked in `forge logs`, `surface: "chat"`):**
+  - Ansh rescanned PHX3 first: 10 flags in 4.4 s.
+  - The four starters all answered with the right facts and working links to work items, pages and Baton.
+
+    | Prompt | Calls | Action times |
+    |---|---|---|
+    | What would we lose if I left tomorrow? | person context (live, cold) | 8.8 s |
+    | I'm going on leave next week. Prepare my handoff. | person context, pack, successors, decisions (the skill) | 1.1 + 2.0 + 2.0 + 1.8 s, about 5 s apart |
+    | Who could take over my open work? | successors | 0.7 s |
+    | Who are our single points of failure? | radar (cached) | 1.5 s |
+
+  - After Ansh built a new handoff (Going on leave, last day Dec 24; not handed over):
+    - "What did I decide about retries?" answered from it in 0.8 s, with exact quotes linked to ADR-001 and to PHX3 comments.
+    - "Prepare my handoff" then said it came from that handoff, with 15 decisions and a link to open it.
+- **The skill:**
+  - **In Baton's agent:** "Plan a handoff for Cassi Owens" used the skill's four calls (6.0 + 0.6 + 0.4 + 0.3 s). It ended with "start a handoff in Baton", because no decisions existed yet.
+  - **In another agent:** Rovo Studio lists the skill under Skills → Connected apps → Baton as **`/baton-handoff-planner-dev`**. Ansh added it to a new agent, which planned Cassi's handoff the same way.
+  - **Surprise:** that agent's calls arrived as MCP calls (`surface: "mcp"`, no agent in the context), not chat calls.
+- **9.23.0 over MCP:** `get-handoff-pack` "me" returned the saved handoff, "Only they know" from the PHX3 radar, and the first 3 of 15 decisions, each linked to its PHX3 comment.
 - **Not verified yet (Ansh):**
-  - the four starters in Rovo chat, timed;
-  - the handoff-planner skill attached to another agent;
-  - the agent on a work item (it costs Rovo credits);
-  - a screen capture for the video.
+  - On 9.23.0: people written as plain names in chat, and "Prepare my handoff" in one call.
+  - The agent on a work item (it costs Rovo credits).
+  - A screen capture for the video.
 
 ### Design notes
 - **Who:**
@@ -879,4 +898,17 @@ Four minor deploys to development: 9.19.0 (the actions, their descriptions and t
   - Alana has 212 open items on the demo site. Her live read reached about 10 s before the people step, so it was skipped.
   - The people step is what looks up account types. Without it, an app account ("Automation for Jira") showed up among her suggestions. The answer says the step wasn't checked.
   - The handoff wizard always runs that step, so this only affects quick Rovo answers for very busy people.
+- **Rovo invented people links.**
+  - The actions return people as names. In chat, Rovo turned them into profile links (`/people/ari:cloud:identity::user/<id>`) and made up the IDs: `712020:ada-isadora-id`, `712020:44444444-…`, or the asker's own ID for every teammate. In the Studio agent, the links even pointed at `studio.atlassian.com`.
+  - The work item, page and Baton links were all real.
+  - From 9.23.0, the agent prompt and the skill say: write people as plain names, never write an account ID, and use only the links in the action's answer.
+- **Each extra call costs about 5 s in chat.**
+  - The four-call skill took about 16 s of calls before Rovo started writing, though every action took 2 s or less.
+  - From 9.23.0, `get-handoff-pack` holds a whole handoff: the pack, what only they know, and the first 3 decisions. The skill makes that one call, and calls the others only when the user asks for more.
+- **Rovo said "I've prepared your handoff."** Nothing had been made. The prompt and the skill now say the agent only reads, and must say what Baton found.
+- **Decisions from a handoff whose sources are gone.**
+  - Before Ansh built the new handoff, "Prepare my handoff" also showed decisions from his handed-over PHX2 handoff.
+  - PHX2 went to the recycle bin when the demo workspace was removed, so those comment links opened "can't find".
+  - Saved quotes aren't checked again against their sources. This only happens when a source is deleted after the handoff, and the newest handoff now replaces it.
+- **"config-fy26-bot" is suggested as a low-confidence successor on many items.** It's a normal user account on the demo site, not an app account, so the account-type filter keeps it.
 - **The first graph call of a session was the slowest:** 4.3 s, against 1.5–1.8 s on later calls.
