@@ -929,7 +929,7 @@ Deployed: **10.0.0 (development)**. Results are in `docs/TEST_REPORT.md`.
 - **Storage:**
   - KVS and entities take a `ttl` (1 year at most). Expired data can still be read for up to 48 hours, so anything that must be exact compares timestamps too.
   - Every entity has a built-in `by-key` index, which lists all records without a partition.
-  - Uninstalling deletes the app's storage, and reinstalling doesn't bring it back.
+  - Uninstalling soft-deletes the app's storage, and Atlassian destroys it after 28 days. Reinstalling starts empty. Source: [Data lifecycle](https://developer.atlassian.com/platform/forge/storage-reference/hosted-storage-data-lifecycle/).
 - **Privacy API:**
   - The scope is `report:personal-data`. `forge lint` accepts it; the docs page doesn't mention it.
   - The cycle is 7 days. The docs say a scheduled trigger first runs about 5 minutes after a deploy (seen: about 2), so the job checks when it last reported.

@@ -120,7 +120,7 @@ White-box review with the `forge-security-review` rules, on the code before this
 |---|---|
 | OpenGrep 1.16.2, 46 Forge rules | Ran, 89 files, 0 errors. 3 hits, all false: one names a pure helper as a web trigger (Baton has none), two are in the local screenshot script, which is never deployed. |
 | FSRT v0.1.1 | Ran, 0 findings. **Limited:** it caught a flaw planted in an exported handler, but missed the same flaw inside a resolver. Its API specs weren't downloaded, so its permission check proves little. |
-| Resolver authorisation | By hand: every resolver checks the caller, and every handoff id from the page goes through `ownRecord`. |
+| Resolver authorisation | By hand, all 21: 20 refuse a call without a signed-in user. The other, `getDemoWorkspace`, only returns the demo workspace's status. Every handoff id from the page goes through `ownRecord`. |
 | `npm audit` | Ran, see the app review. |
 | Snyk, gitleaks | Not run. Credentials were searched for with a text search only. |
 | Rule groups not used | Egress and remotes, web triggers: Baton has neither. |
@@ -136,7 +136,7 @@ White-box review with the `forge-security-review` rules, on the code before this
 | Radar results | 90 days |
 | A handoff that ran: pack, results, audit of every change | 365 days |
 
-- Forge storage deletes expired data within 48 hours, and everything when Baton is uninstalled.
+- Forge storage deletes expired data within 48 hours. When Baton is uninstalled, Atlassian keeps its data for 28 days, then destroys it.
 - **Every week**, Baton reports the accounts whose names it stores, as Atlassian's user privacy guide requires.
   - **Name changed:** updated everywhere. Quotes stay as they were written.
   - **Account closed:** the name becomes "Former user", and AI text and quotes that mention them are dropped. Handoffs they started are deleted, and so are plans about them that never ran. The audit of a handoff that ran is kept without them.
