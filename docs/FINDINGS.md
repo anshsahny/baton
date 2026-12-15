@@ -915,3 +915,29 @@ Five minor deploys to development: 9.19.0 (the actions, their descriptions and t
   - Saved quotes aren't checked again against their sources. This only happens when a source is deleted after the handoff, and the newest handoff now replaces it.
 - **"config-fy26-bot" is suggested as a low-confidence successor on many items.** It's a normal user account on the demo site, not an app account, so the account-type filter keeps it.
 - **The first graph call of a session was the slowest:** 4.3 s, against 1.5–1.8 s on later calls.
+
+---
+
+## Phase 9: Hardening (2026-12-14)
+
+Deployed: **10.0.0 (development)**. Results are in `docs/TEST_REPORT.md`.
+
+### Facts
+- **Install links and the Marketplace don't mix.** The docs say apps "submitted for listing on Marketplace can't be shared via installation link". Judges need the link, so decide this before submitting the listing in Phase 10. Source: [Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/).
+- **Install links need a production deploy.** Until then, only contributors can install, with the CLI.
+- **Development deployments expire from Feb 1, 2027.** Production ones don't.
+- **Storage:**
+  - KVS and entities take a `ttl` (1 year at most). Expired data can still be read for up to 48 hours, so anything that must be exact compares timestamps too.
+  - Every entity has a built-in `by-key` index, which lists all records without a partition.
+  - Uninstalling deletes the app's storage, and reinstalling doesn't bring it back.
+- **Privacy API:**
+  - The scope is `report:personal-data`. `forge lint` accepts it; the docs page doesn't mention it.
+  - The cycle is 7 days. The docs say a scheduled trigger first runs about 5 minutes after a deploy (seen: about 2), so the job checks when it last reported.
+  - Atlassian watches for apps that keep asking about closed accounts, so erased people aren't reported again.
+- **Warm functions are reused**, so a module variable can outlive a call. Only data that isn't from a site may be kept in one (`priceCache` holds model prices).
+
+### Design notes
+- **First call as the app.** The weekly job has no user, so it reads current names with `asApp()`. It's only for names Baton already stores, and nothing it reads is shown to anyone new.
+- **Limits aren't failures.** `pack.gaps` means something failed, and rebuilding may help. `pack.limits` means Baton stopped at its own limit, and rebuilding won't help.
+- **Only 429 is retried for REST.** Jira and Confluence refuse those requests before doing anything, so it's safe for writes too.
+- **FSRT doesn't look inside `makeResolver`.** Its clean result says little about resolvers.

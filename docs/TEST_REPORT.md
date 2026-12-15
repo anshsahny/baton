@@ -1,0 +1,146 @@
+# Test report
+
+Phase 9, hardening. Baton **10.0.0** (development), 2026-12-14.
+
+How each result was checked:
+- **Site:** seen on the demo site, with `forge logs` checked.
+- **Harness:** the real UI in a browser against simulated answers (`npm --prefix static/baton-ui run harness`, scenario in brackets).
+- **Test:** a unit test.
+- **Pending:** not checked yet.
+
+## Done when
+
+| Check | Result |
+|---|---|
+| Every error state is helpful | Pass in the harness and tests. One real case pending on the site (below). |
+| Zero console errors | Pass in the harness. Pending on the site. |
+| Pack build under 60 s | Pass on the site before this phase (about 12 s). Re-check pending on 10.0.0. |
+| App review and security review, findings fixed | Pass |
+| Dev-only views removed | Pass |
+| Personal data: minimised, expires, reported | Pass. The first weekly run worked on the site; see [Personal data](#personal-data). |
+| Fresh install on a second site | **Pending** |
+
+## Error matrix
+
+| State | What the person sees | Checked |
+|---|---|---|
+| Missing scope | Setup → Diagnostics names the missing scope. A section Baton couldn't read says so. | Test; Diagnostics seen on the site in Phase 1 |
+| Teamwork Graph throttled | Retried with backoff. If it's still busy, the section says "Atlassian was busy: wait a minute, then rebuild the pack", and the pack uses Jira and Confluence instead. | Test; harness (`busy`) |
+| Jira or Confluence throttled | Retried up to twice, waiting as long as they ask. Nothing else is ever sent twice. | Test |
+| AI down | The pack is complete without the summary and decisions, and says why. | Test |
+| Confluence not installed | Handoff: the Handoff work item holds the whole handover. Radar: "Jira only". | Test; harness (`radar-no-projects`) |
+| No permission | Only what the person can see is used. The confirmation says what blocks a handoff, and nothing is written. | Test |
+| Empty site | The list offers "Create demo data first". An empty pack says what was checked and links to Setup. The radar links to Setup. | Harness (`list-empty`, `empty-pack`, `radar-no-projects`) |
+| Very large workload | "Sam has about 212 open work items. Baton read 100 of them…" in the pack, the confirmation, the handover page, the Handoff work item and Rovo's answers. | Test; harness (`limits`). Site: pending, with Alana Grant (212 open items) |
+| A call fails | The message, and "Try again". Nothing already gathered is lost. | Harness (`list-error`, `load-error`, `radar-error`, `setup-error`) |
+| Building the pack dies | After 6 minutes it shows as failed, with "Try again". Before, it stayed on "Gathering" forever. | Test; harness (`stuck`) |
+| Baton can't start | "Baton couldn't start. Reload the page to try again." Before, the page stayed blank. | Harness (`boot-error`, `no-history`) |
+
+## Performance
+
+From `forge logs` on the demo site, 9.x:
+
+| Step | Time |
+|---|---|
+| Gather | 7–9 s |
+| Pack ready to review | about 12 s after the start |
+| AI summary and decisions | 6–12 s more |
+| Hand over (demo data) | 12.9 s |
+| Radar scan | 4.4 s |
+
+Every step over a second shows progress. The first screen no longer waits for a backend call.
+
+## Fresh install
+
+**Pending.** Two parts:
+
+1. **Phase 9, a free developer site (no Rovo):** installed from the CLI as the app's owner. Checks admin consent, an empty site, and that Baton works without Rovo.
+2. **Phase 10, a Rovo site from another account:** needs the install link, and links only work for a production deploy.
+
+| Step | Free site | Rovo site (Phase 10) |
+|---|---|---|
+| Install and consent | | |
+| Setup → Create demo workspace | | |
+| Plan a handoff → pack ready | | |
+| Hand over | | |
+| Radar | | |
+| Agent | no Rovo: expect no agent, no errors | |
+| Install to pack ready (target: under 5 min) | | |
+
+## App review
+
+Readiness: **ready**, once the fresh install passes. Findings from the `forge-app-review` checklist, all on the code before this phase (tag `phase-8`):
+
+| Severity | Source | Finding | Location | Description | Fix |
+|---|---|---|---|---|---|
+| Warning | resolver | An analysis that died left the handoff "Gathering" forever | `src/handoff/build.ts` | Nothing noticed a job that never finished. | Fixed: shown as failed after 6 minutes, with "Try again" |
+| Warning | resolver | The job was queued before the record was saved | `src/handoff/build.ts` | The save could undo what a fast job wrote. Forge can also deliver a job twice. | Fixed: save first; a job only runs for a handoff that is being analysed |
+| Warning | resolver | Graph steps showed as done when every query had failed | `src/handoff/gather.ts` | Progress looked fine and the pack was thin. | Fixed: shown as failed, with what Baton uses instead |
+| Warning | resolver | Reading stopped at 100 open items without saying so | `src/handoff/gather.ts` | A handover could look complete when it wasn't. | Fixed: said everywhere the pack is used |
+| Warning | resolver | Dev tools were allowed unless the environment was production | `src/resolvers/index.ts` | They would have been open if Forge sent no environment. | Fixed: tools removed; detailed logs only in development |
+| Warning | general | Stored data never expired | `src/handoff/store.ts`, `src/radar/scan.ts` | Packs, quotes and names were kept forever. | Fixed: see [Personal data](#personal-data) |
+| Warning | frontend | No way back from a failed load | `static/baton-ui/src` | Some failures needed a page reload; one left the page blank. | Fixed |
+| Info | resolver | App accounts could be suggested as successors in quick Rovo answers | `src/core/pack.ts` | Found in Phase 8 ("Automation for Jira"). | Fixed |
+| Info | dependencies | `npm audit`: 11 moderate in the backend; 5 high and 7 moderate in the UI | `package.json`, `static/baton-ui/package.json` | All come through `@forge/*` and `@atlaskit/*`. The high ones are from `prosemirror-view`, which isn't in the built UI (searched the output). | Not fixed: the only fix is a breaking downgrade. Check again before submitting |
+
+Clean: manifest wiring, resolver names (typed on both sides), no egress, `forge lint`, no hardcoded credentials, 334 unit tests.
+
+## Security review
+
+White-box review with the `forge-security-review` rules, on the code before this phase. Both findings are fixed in 10.0.0.
+
+### Confirmed: a handoff's summary could be shown on another work item
+
+- **CVSS 3.1:** 4.3 Medium, `AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N`. CWE-639.
+- **Where:** `handoffPanel` in `src/handoff/execute.ts`.
+- **Trace:** the panel read a handoff id from the work item's `baton-handoff` property, loaded that handoff, and returned it. It checked that the viewer could see the work item, but not that the handoff belonged to it.
+- **Impact:** every reassigned item's comment carries the handoff id in a property. Anyone who could see one of those items could put the id on their own work item and read who was leaving, why, their last day, the counts and the page link. Packs, quotes and the activity log were not exposed.
+- **To reproduce on 9.23.0, as a user who can see a reassigned item but not the Handoff work item:**
+  1. Read the id: `GET /rest/api/3/comment/{commentId}/properties/baton-handoff`
+  2. Copy it: `PUT /rest/api/3/issue/{ownKey}/properties/baton-handoff` with `{"handoffId": "<id>"}`
+  3. Open the Baton panel on that work item.
+- **Evidence:** found by reading the code, not run on the site.
+- **Fix:** the panel answers only on the work item that run created, compared by id. Tested in `test/execute.test.ts`.
+
+### Needs validation: a site's address was kept between calls
+
+- **Where:** `siteCache` in `src/actions/sources.ts`. CWE-668.
+- **Risk:** Forge can reuse a warm function for another site. A Rovo answer on one site could then have linked to another site's address.
+- **Evidence:** the module variable is confirmed in code. Two sites sharing a warm function was not observed.
+- **Fix:** the address is now read once per call and never kept.
+
+### Hardening
+
+- Shadow tasks stored two account ids in a property that anyone who can see the task can read. Removed: Baton never used them.
+- Baton now makes one call as the app: the weekly job reads current display names. No page, action or agent can reach it.
+
+### Coverage and evidence gaps
+
+| Check | Status |
+|---|---|
+| OpenGrep 1.16.2, 46 Forge rules | Ran, 89 files, 0 errors. 3 hits, all false: one names a pure helper as a web trigger (Baton has none), two are in the local screenshot script, which is never deployed. |
+| FSRT v0.1.1 | Ran, 0 findings. **Limited:** it caught a flaw planted in an exported handler, but missed the same flaw inside a resolver. Its API specs weren't downloaded, so its permission check proves little. |
+| Resolver authorisation | By hand: every resolver checks the caller, and every handoff id from the page goes through `ownRecord`. |
+| `npm audit` | Ran, see the app review. |
+| Snyk, gitleaks | Not run. Credentials were searched for with a text search only. |
+| Rule groups not used | Egress and remotes, web triggers: Baton has neither. |
+| Dynamic testing | None. No second account was used to attack the site. |
+
+## Personal data
+
+| Stored | Kept for |
+|---|---|
+| Text of comments and pages, read to build a pack | Until the pack is built. One day at most if that fails |
+| Scan in progress, packs read for Rovo | 1 day |
+| A handoff that never ran: pack and review | 90 days after the last change |
+| Radar results | 90 days |
+| A handoff that ran: pack, results, audit of every change | 365 days |
+
+- Forge storage deletes expired data within 48 hours, and everything when Baton is uninstalled.
+- **Every week**, Baton reports the accounts whose names it stores, as Atlassian's user privacy guide requires.
+  - **Name changed:** updated everywhere. Quotes stay as they were written.
+  - **Account closed:** the name becomes "Former user", and AI text and quotes that mention them are dropped. Handoffs they started are deleted, and so are plans about them that never ran. The audit of a handoff that ran is kept without them.
+- The logs hold counts only.
+- **Checked:** 9 tests run the whole job over an in-memory copy of Forge storage, and breaking the code in six ways made them fail.
+- **First run on the site:** about 2 minutes after the upgrade: 7 accounts reported in 4.0 s, none closed or changed, no errors (`forge logs`).
+- **Not checked:** a real closed or renamed account.
