@@ -139,11 +139,19 @@ modules:
     - key: baton-jobs-consumer
       queue: baton-jobs
       function: jobs
+  # Weekly: reports the accounts Baton stores names for, refreshes changed names and erases closed accounts'.
+  scheduledTrigger:
+    - key: baton-privacy-sweep
+      function: privacy-sweep
+      interval: week
   function:
     - key: resolver
       handler: index.resolver
     - key: jobs
       handler: index.jobs
+      timeoutSeconds: 300
+    - key: privacy-sweep
+      handler: index.privacySweep
       timeoutSeconds: 300
     - key: action-person-context
       handler: index.getPersonContext
@@ -186,6 +194,8 @@ permissions:
     - write:jira-work
     # Forge KVS and custom entities: cached context, handoff packs, audit records
     - storage:app
+    # Forge Privacy API: the weekly report of accounts whose names Baton stores (src/privacy/sweep.ts)
+    - report:personal-data
     # Confluence REST: pick a space, read source pages, create the handover page (approved UI flows only)
     - read:space:confluence
     - read:page:confluence

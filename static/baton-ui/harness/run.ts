@@ -62,6 +62,7 @@ export function preview(id: string, pack: Pack, review: Review): HandOverPreview
     pageTitle: draft.page.title,
     decisions: content.decisions.length,
     risks: content.risks.length,
+    ...(content.notCovered ? { notCovered: content.notCovered } : {}),
     ...(sample ? { comment: { key: sample.key!, text: adfToText(commentAdf(draft, sample)) } } : {}),
     blockers: [],
   };

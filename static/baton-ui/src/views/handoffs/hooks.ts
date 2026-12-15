@@ -17,6 +17,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function useHandoff(id: string) {
   const [handoff, setHandoff] = useState<HandoffView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Baton answered, and the answer was no (not theirs, or gone), rather than the call failing. */
+  const [refused, setRefused] = useState(false);
   const [round, setRound] = useState(0);
 
   const drive = useCallback(
@@ -25,6 +27,7 @@ export function useHandoff(id: string) {
       for (let i = 0; i < 400 && !cancelled(); i++) {
         if ('error' in cur) {
           setError(cur.error);
+          setRefused(true);
           return;
         }
         setHandoff(cur);
@@ -60,10 +63,12 @@ export function useHandoff(id: string) {
   /** Drive again, from `next` if the caller already has the latest view. */
   const reload = useCallback((next?: HandoffView) => {
     pending.current = next;
+    setError(null);
+    setRefused(false);
     setRound((r) => r + 1);
   }, []);
 
-  return { handoff, error, reload };
+  return { handoff, error, refused, reload };
 }
 
 /**
@@ -80,13 +85,6 @@ export async function openConfirmHandoff(id: string, onStarted: () => void): Pro
     },
   });
   await modal.open();
-}
-
-/** Development check: every step again from scratch (nothing should be made twice). */
-export async function replayHandOver(id: string): Promise<HandoffView> {
-  const r = await invoke('replayHandOver', { id });
-  if ('error' in r) throw new Error(r.error);
-  return r;
 }
 
 /** Puts the failed steps back in the queue; the page then drives the run again. */

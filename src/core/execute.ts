@@ -101,6 +101,8 @@ export interface Execution {
   risks: Risk[];
   /** The pack's AI summary, as reviewed (each line's references were checked when it was made). */
   summary: string[];
+  /** Open work Baton didn't read, in a sentence: readers must not take this for everything. */
+  notCovered?: string;
 }
 
 export type ExecutionState = 'running' | 'done' | 'partial';
@@ -210,13 +212,14 @@ export function changedNote(current: Person | null): string {
 }
 
 /** Decisions the reviewer kept, and the risks that touch included items. */
-export function contentFor(pack: Pack, review: Review | undefined, items: readonly ItemTask[]): Pick<Execution, 'decisions' | 'risks' | 'summary'> {
+export function contentFor(pack: Pack, review: Review | undefined, items: readonly ItemTask[]): Pick<Execution, 'decisions' | 'risks' | 'summary' | 'notCovered'> {
   const state = effectiveReview(pack, review);
   const included = new Set(items.map((i) => i.itemId));
   return {
     decisions: (pack.ai?.decisions ?? []).filter((d) => state.decisions[d.id]),
     risks: pack.risks.filter((r) => r.itemIds.some((id) => included.has(id))),
     summary: (pack.ai?.summary?.overview ?? []).map((l) => l.text).filter(Boolean),
+    ...(pack.limits?.openWork ? { notCovered: pack.limits.openWork } : {}),
   };
 }
 
@@ -242,7 +245,7 @@ export function newExecution(args: {
   /** Why there's no page (Confluence not connected, or not chosen). */
   noPageNote?: string;
   items: ItemTask[];
-  content: Pick<Execution, 'decisions' | 'risks' | 'summary'>;
+  content: Pick<Execution, 'decisions' | 'risks' | 'summary' | 'notCovered'>;
 }): Execution {
   const at = args.now.toISOString();
   return {
@@ -263,6 +266,12 @@ export function newExecution(args: {
     finish: { status: 'pending', attempts: 0 },
     ...args.content,
   };
+}
+
+/** Whether `issue` is the Handoff work item this run created. Ids survive a move to another project; keys don't. */
+export function isTrackerOf(exec: Pick<Execution, 'tracker'>, issue: { key: string; id?: string }): boolean {
+  const { id, key } = exec.tracker;
+  return id && issue.id ? id === issue.id : Boolean(key) && key === issue.key;
 }
 
 export type NextStep = { kind: 'tracker' } | { kind: 'page' } | { kind: 'items'; indexes: number[] } | { kind: 'finish' } | null;
@@ -299,38 +308,6 @@ export function executionCounts(exec: Execution): ExecutionCounts {
     pending: items.filter((t) => t.status === 'pending').length,
     people: new Set(items.filter((t) => t.successor && t.action !== 'changed').map((t) => t.successor!.accountId)).size,
   };
-}
-
-/**
- * Development check that a re-run is safe: every step runs again as if each earlier attempt had died
- * before saving what it made, so the run has to find its own work item, page and comments instead of
- * making them twice. Who each item was reassigned from is kept (Jira now shows the new owner).
- */
-export function replayAll(exec: Execution, now: Date): number {
-  let n = 0;
-  const t = exec.tracker;
-  if (t.status !== 'pending') {
-    for (const k of ['key', 'id', 'url', 'error'] as const) delete t[k];
-    Object.assign(t, { status: 'pending', attempts: Math.max(t.attempts, 1) });
-    n++;
-  }
-  const p = exec.page;
-  if (p.status === 'done' || p.status === 'failed') {
-    for (const k of ['id', 'url', 'version', 'error'] as const) delete p[k];
-    Object.assign(p, { status: 'pending', attempts: Math.max(p.attempts, 1) });
-    n++;
-  }
-  for (const i of exec.items) {
-    if ((i.status === 'done' || i.status === 'failed') && (i.action === 'reassign' || i.action === 'already')) {
-      for (const k of ['commentId', 'commentKept', 'error'] as const) delete i[k];
-      i.status = 'pending';
-      n++;
-    }
-  }
-  exec.finish = { status: 'pending', attempts: exec.finish.attempts };
-  delete exec.finishedAt;
-  exec.updatedAt = now.toISOString();
-  return n;
 }
 
 /** Puts failed steps back in the queue; the Handoff work item is updated again at the end. Returns how many. */

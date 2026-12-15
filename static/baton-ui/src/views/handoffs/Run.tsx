@@ -17,14 +17,11 @@ import { CheckCircleIcon, ErrorIcon, InformationIcon, WarningIcon } from '../../
 interface Props {
   exec: ExecutionView;
   onRetry: () => Promise<void>;
-  /** Development only: run every step again, to check a re-run is safe. */
-  onReplay?: () => Promise<void>;
 }
 
-export function RunView({ exec, onRetry, onReplay }: Props) {
+export function RunView({ exec, onRetry }: Props) {
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const [replayError, setReplayError] = useState<string | null>(null);
   const c = exec.counts;
   const work = exec.items.filter((t) => t.action !== 'list' && t.action !== 'unowned');
   const listed = exec.items.filter((t) => t.action === 'list' || t.action === 'unowned');
@@ -138,16 +135,6 @@ export function RunView({ exec, onRetry, onReplay }: Props) {
         <AuditLog entries={exec.audit} />
       </Details>
 
-      {onReplay && exec.state !== 'running' && (
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Button appearance="subtle" spacing="compact" onClick={() => onReplay().catch((e: unknown) => setReplayError(e instanceof Error ? e.message : String(e)))}>
-            Run every step again (development check)
-          </Button>
-          <Text size="small" color={replayError ? 'color.text.danger' : 'color.text.subtlest'}>
-            {replayError ?? 'Checks that a re-run finds what it already made instead of making it twice.'}
-          </Text>
-        </Inline>
-      )}
     </Stack>
   );
 }

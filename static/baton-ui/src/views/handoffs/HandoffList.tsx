@@ -3,9 +3,9 @@ import EmptyState from '@atlaskit/empty-state';
 import Heading from '@atlaskit/heading';
 import Lozenge from '@atlaskit/lozenge';
 import { Box, Inline, Pressable, Stack, Text, xcss } from '@atlaskit/primitives';
-import SectionMessage from '@atlaskit/section-message';
+import SectionMessage, { SectionMessageAction } from '@atlaskit/section-message';
 import { token } from '@atlaskit/tokens';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { HandoffView } from '../../../../../src/shared/defs';
 import { invoke } from '../../api';
 import { Initials, Skeleton } from './bits';
@@ -24,16 +24,18 @@ const rowStyles = xcss({
   ':hover': { backgroundColor: 'elevation.surface.hovered' },
 });
 
-export function HandoffList({ open, startNew }: { open: (id: string) => void; startNew: () => void }) {
+export function HandoffList({ open, startNew, openSetup }: { open: (id: string) => void; startNew: () => void; openSetup: () => void }) {
   const [list, setList] = useState<HandoffView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     invoke('listHandoffs').then(
       (r) => ('error' in r ? setError(r.error) : setList(r.handoffs)),
       (e: unknown) => setError(errorText(e)),
     );
   }, []);
+  useEffect(load, [load]);
 
   if (list && list.length === 0) {
     return (
@@ -47,7 +49,13 @@ export function HandoffList({ open, startNew }: { open: (id: string) => void; st
               Plan a handoff
             </Button>
           }
+          secondaryAction={<Button onClick={openSetup}>Create demo data first</Button>}
         />
+        <Box style={{ textAlign: 'center' }}>
+          <Text size="small" color="color.text.subtle">
+            New or empty site? Setup creates a sample project and space to try Baton on.
+          </Text>
+        </Box>
       </Box>
     );
   }
@@ -67,7 +75,7 @@ export function HandoffList({ open, startNew }: { open: (id: string) => void; st
       </Inline>
 
       {error && (
-        <SectionMessage appearance="error" title="Couldn’t load your handoffs">
+        <SectionMessage appearance="error" title="Couldn’t load your handoffs" actions={<SectionMessageAction onClick={load}>Try again</SectionMessageAction>}>
           <Text>{error}</Text>
         </SectionMessage>
       )}

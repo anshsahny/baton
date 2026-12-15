@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountIdOf, looksDone } from '../src/core/handoff';
+import { accountIdOf, AI_STALE_MS, analysisStuck, looksDone, type SourceStat } from '../src/core/handoff';
 import { buildPack, candidatePool, classifyItems } from '../src/core/pack';
 import { daysUntil } from '../src/core/risks';
 import { ADA, ALANA, CASSI, demoContext, ME, NOW } from './handoffContext';
@@ -202,4 +202,54 @@ describe('upgradePack', () => {
     const current = buildPack(demoContext(), { now: NOW });
     expect(upgradePack(current)).toEqual(current);
   });
+});
+
+describe('a pack that is not everything', () => {
+  const withSource = (id: string, over: Partial<SourceStat>) => demoContext().sources.map((s) => (s.id === id ? { ...s, ...over } : s));
+
+  it('says how much open work was left out, and how much there is', () => {
+    const pack = buildPack(demoContext({ sources: withSource('jiraOpenWork', { more: true }), jiraOpenWorkTotal: 212 }), { now: NOW });
+    expect(pack.limits).toEqual({ openWork: "Sam has about 212 open work items. Baton read 5 of them, the earliest due dates first; the rest aren't included." });
+    expect(pack.gaps.openWork).toBeUndefined();
+  });
+
+  it('still says so when Jira could not give a total', () => {
+    const pack = buildPack(demoContext({ sources: withSource('jiraOpenWork', { more: true }) }), { now: NOW });
+    expect(pack.limits!.openWork).toContain('more than 5 open work items');
+  });
+
+  it('names the section a capped graph query feeds, unless the query failed', () => {
+    expect(buildPack(demoContext({ sources: withSource('userCreatedContent', { more: true }) }), { now: NOW }).limits!.knowledge).toContain('Created pages and posts');
+    const failed = buildPack(demoContext({ sources: withSource('userCreatedContent', { more: true, ok: false, busy: true }) }), { now: NOW });
+    expect(failed.limits).toBeUndefined();
+    expect(failed.gaps.knowledge).toEqual(['Created pages and posts']);
+    expect(failed.busy).toBe(true);
+  });
+
+  it('adds nothing when everything was read', () => {
+    const pack = buildPack(demoContext(), { now: NOW });
+    expect(pack).not.toHaveProperty('limits');
+    expect(pack).not.toHaveProperty('busy');
+  });
+
+  it('builds an empty pack for someone with nothing, without failing', () => {
+    const pack = buildPack(demoContext({ items: [], jira: {}, epicPeers: {}, epicOwners: {}, pageContributors: {}, teams: [], candidates: {} }), { now: NOW });
+    expect(Object.values(pack.sections).flat()).toEqual([]);
+    expect(pack.risks).toEqual([]);
+    expect(pack.solo).toBe(true);
+  });
+});
+
+it('never suggests an app, even when it reported or commented on the work', () => {
+  const base = demoContext();
+  const bot = { accountId: 'acc-bot', name: 'Deploy Bot', app: true as const };
+  const pack = buildPack({ ...base, jira: { ...base.jira, 'PHX-20': { ...base.jira['PHX-20'], reporter: bot, commenters: [{ ...bot, count: 9 }] } } }, { now: NOW });
+  expect(JSON.stringify(pack)).not.toContain('acc-bot');
+});
+
+it('shows analysis that never finished as failed, but not while it can still be running', () => {
+  const rec = { status: 'analysing' as const, updatedAt: NOW.toISOString() };
+  expect(analysisStuck(rec, new Date(NOW.getTime() + AI_STALE_MS - 1000))).toBe(false);
+  expect(analysisStuck(rec, new Date(NOW.getTime() + AI_STALE_MS + 1000))).toBe(true);
+  expect(analysisStuck({ ...rec, status: 'ready' }, new Date(NOW.getTime() + 10 * AI_STALE_MS))).toBe(false);
 });

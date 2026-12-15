@@ -5,6 +5,7 @@
 import { getAppContext } from '@forge/api';
 import { GATHER_STEPS, hasPack, REASONS, upgradePack, type GatherStepId, type HandoffRecord, type Pack, type Person } from '../core/handoff';
 import { buildPack } from '../core/pack';
+import { KEEP_DAYS } from '../core/privacy';
 import { effectiveReview, type ReviewState } from '../core/review';
 import { ambiguousPerson, linkPack, parsePersonQuery, personNotFound, pickUser, type ActionLink, type ActionResult, type PackSource } from '../core/rovo';
 import { siteUrl } from '../handoff/execute';
@@ -27,6 +28,8 @@ export interface ActionCall {
   surface: Surface;
   started: number;
   deadline: number;
+  /** The site's address, read once per call. Never keep it in a module variable: Forge reuses a warm function for other sites. */
+  siteUrl?: Promise<string | undefined>;
 }
 
 interface RovoContext {
@@ -80,15 +83,16 @@ export const isResult = (x: unknown): x is ActionResult => typeof x === 'object'
 
 // ---- Links into Baton ----
 
-let siteCache: string | undefined;
+/** The site's address, for links Baton builds itself. Answers still work without it, just without links. */
+export const site = (call: ActionCall): Promise<string | undefined> => (call.siteUrl ??= siteUrl().catch(() => undefined));
 
 /** `<site>/jira/apps/<appId>/<envId><path>`: the global page, at one of its routes. */
-export async function batonLink(path: string, label: string): Promise<ActionLink> {
-  siteCache ??= await siteUrl();
+export async function batonLink(call: ActionCall, path: string, label: string): Promise<ActionLink> {
+  const origin = await site(call);
   let base = '';
   try {
     const app = getAppContext();
-    if (siteCache) base = `${siteCache}/jira/apps/${app.appAri.appId}/${app.environmentAri.environmentId}`;
+    if (origin) base = `${origin}/jira/apps/${app.appAri.appId}/${app.environmentAri.environmentId}`;
   } catch {
     // No app context (tests): links stay empty and answers show the label only.
   }
@@ -115,12 +119,12 @@ export async function savedHandoff(viewer: string, subjectId: string, which: 'op
   return newest && (which === 'any' || newest.record.status !== 'handed-over') ? newest : undefined;
 }
 
-export async function savedPack(viewer: string, subjectId: string, which: 'open' | 'any'): Promise<PackFound | undefined> {
-  const saved = await savedHandoff(viewer, subjectId, which);
+export async function savedPack(call: ActionCall, subjectId: string, which: 'open' | 'any'): Promise<PackFound | undefined> {
+  const saved = await savedHandoff(call.viewer, subjectId, which);
   if (!saved) return undefined;
   const raw = await getPack(saved.id);
   if (!raw) return undefined;
-  const pack = linkPack(upgradePack(raw), await site());
+  const pack = linkPack(upgradePack(raw), await site(call));
   const rec = saved.record;
   const exec = rec.summary?.execution;
   return {
@@ -152,7 +156,7 @@ const liveKey = (viewer: string, subjectId: string) => `rovo-pack:${viewer}:${su
  */
 export async function livePack(call: ActionCall, subject: Person): Promise<PackFound> {
   const cached = await getBlob<LiveEntry>(liveKey(call.viewer, subject.accountId)).catch(() => undefined);
-  if (cached && Date.now() - Date.parse(cached.builtAt) < LIVE_TTL_MS) return { pack: linkPack(cached.pack, await site()), source: { kind: 'live', builtAt: cached.builtAt, cached: true, skipped: [] } };
+  if (cached && Date.now() - Date.parse(cached.builtAt) < LIVE_TTL_MS) return { pack: linkPack(cached.pack, await site(call)), source: { kind: 'live', builtAt: cached.builtAt, cached: true, skipped: [] } };
 
   const ctx = emptyContext(subject, call.viewer);
   const now = new Date();
@@ -176,17 +180,11 @@ export async function livePack(call: ActionCall, subject: Person): Promise<PackF
   }
   const pack = buildPack(ctx, { now });
   console.log(JSON.stringify({ event: 'action.gather', self: subject.accountId === call.viewer, steps, skipped: skipped.length }));
-  if (!skipped.length) await putBlob(liveKey(call.viewer, subject.accountId), { builtAt: pack.builtAt, pack } satisfies LiveEntry).catch(() => undefined);
-  return { pack: linkPack(pack, await site()), source: { kind: 'live', builtAt: pack.builtAt, cached: false, skipped } };
+  if (!skipped.length) await putBlob(liveKey(call.viewer, subject.accountId), { builtAt: pack.builtAt, pack } satisfies LiveEntry, KEEP_DAYS.cache).catch(() => undefined);
+  return { pack: linkPack(pack, await site(call)), source: { kind: 'live', builtAt: pack.builtAt, cached: false, skipped } };
 }
 
 /** A handoff the viewer built and hasn't handed over yet, else a live read. */
 export async function packFor(call: ActionCall, subject: Person): Promise<PackFound> {
-  return (await savedPack(call.viewer, subject.accountId, 'open')) ?? livePack(call, subject);
-}
-
-/** The site's address, for links Baton builds itself. */
-export async function site(): Promise<string | undefined> {
-  siteCache ??= await siteUrl();
-  return siteCache;
+  return (await savedPack(call, subject.accountId, 'open')) ?? livePack(call, subject);
 }

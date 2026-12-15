@@ -21,6 +21,8 @@ export const GATHER_STEPS: ReadonlyArray<{ id: GatherStepId; label: string }> = 
 export interface Person {
   accountId: string;
   name: string;
+  /** An app's account (Jira says so): it can report or comment, but never takes work over. */
+  app?: true;
 }
 
 /** Where a piece of data came from; shown so people can tell graph data from direct reads. */
@@ -38,6 +40,10 @@ export interface SourceStat {
   error?: string;
   /** This source stood in for a failed or still-indexing graph source. */
   fallback?: boolean;
+  /** Baton stopped at its own limit: the source has more. */
+  more?: boolean;
+  /** It failed because the product was rate limiting. */
+  busy?: boolean;
 }
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
@@ -112,6 +118,8 @@ export interface GatheredContext {
   jira: Record<string, JiraWork>;
   /** The subject's open-work JQL ran; when true, `jira` is authoritative for "open". */
   jiraOpenWorkKnown: boolean;
+  /** Jira's estimate of all their open work, when there's more than Baton reads. */
+  jiraOpenWorkTotal?: number;
   /** Epic key → its open children (all assignees). */
   epicPeers: Record<string, EpicPeer[]>;
   /** Epic key → its assignee. */
@@ -271,6 +279,10 @@ export interface Pack {
   soloHint?: string;
   /** Sections that may be incomplete, with the sources that failed for each. Never claim "none" for these. */
   gaps: Partial<Record<SectionId, string[]>>;
+  /** A gap came from rate limiting, so trying again in a minute is likely to help. */
+  busy?: boolean;
+  /** Sections where nothing failed but Baton stopped at its own limit: one sentence each. */
+  limits?: Partial<Record<SectionId, string>>;
   sources: SourceStat[];
   /** Absent in packs built before Phase 4. */
   ai?: PackAi;
@@ -393,6 +405,9 @@ export function upgradePack(pack: Pack, now = new Date()): Pack {
 
 /** Longer than the consumer's 300 s timeout. */
 export const AI_STALE_MS = 6 * 60 * 1000;
+
+/** Analysis that never finished (the background job died): shown as failed, so nobody waits on it forever. */
+export const analysisStuck = (rec: Pick<HandoffRecord, 'status' | 'updatedAt'>, now = new Date()): boolean => rec.status === 'analysing' && now.getTime() - Date.parse(rec.updatedAt) > AI_STALE_MS;
 
 export function pendingAi(now: Date): PackAi {
   return { status: 'pending', startedAt: now.toISOString(), decisionsStatus: 'pending', decisions: [], documents: 0, rejected: 0, summaryStatus: 'pending', calls: [], inputTokens: 0, outputTokens: 0 };

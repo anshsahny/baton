@@ -25,6 +25,7 @@ const todayIso = () => {
 export function NewHandoff({ onStarted, onCancel }: { onStarted: (id: string) => void; onCancel: () => void }) {
   const [step, setStep] = useState(0);
   const [me, setMe] = useState<Person | null>(null);
+  const [meFailed, setMeFailed] = useState(false);
   const [person, setPerson] = useState<Person | null>(null);
   const [reason, setReason] = useState<HandoffReason>('leave');
   const [lastDay, setLastDay] = useState('');
@@ -38,11 +39,11 @@ export function NewHandoff({ onStarted, onCancel }: { onStarted: (id: string) =>
   useEffect(() => {
     invoke('getMe').then(
       (r) => {
-        if ('error' in r) return;
+        if ('error' in r) return setMeFailed(true);
         setMe(r);
         setPerson((p) => p ?? r);
       },
-      () => undefined,
+      () => setMeFailed(true),
     );
   }, []);
 
@@ -131,7 +132,7 @@ export function NewHandoff({ onStarted, onCancel }: { onStarted: (id: string) =>
                     <ErrorMessage>Choose who is handing over.</ErrorMessage>
                   ) : (
                     <HelperMessage>
-                      <span id="handoff-person-help">You can plan your own handoff or a teammate’s. Baton only reads what you can see.</span>
+                      <span id="handoff-person-help">{meFailed ? 'Jira didn’t say who you are, so search for the person, yourself included.' : 'You can plan your own handoff or a teammate’s.'} Baton only reads what you can see.</span>
                     </HelperMessage>
                   )}
                 </Stack>

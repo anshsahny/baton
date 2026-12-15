@@ -17,7 +17,7 @@ export function jiraPerson(v: unknown): Person | undefined {
   const o = obj(v);
   const accountId = str(o?.accountId);
   if (!accountId) return undefined;
-  return { accountId, name: str(o?.displayName) ?? 'Unknown user' };
+  return { accountId, name: str(o?.displayName) ?? 'Unknown user', ...(o?.accountType === 'app' ? { app: true as const } : {}) };
 }
 
 export function statusCategory(status: unknown): StatusCategory {

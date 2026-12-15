@@ -16,3 +16,6 @@ coverage/
 
 # Forge agent skills (reinstall with: forge skills install --agent claude --scope project)
 .claude/skills/
+
+# Local security scan output
+security-audit-artifacts/

@@ -24,6 +24,8 @@ import { approximateCount, bulkUsers, getComments, searchIssues } from '../jira/
 // broad work query filled 4 pages with 53 deleted items out of 100 (Phase 3).
 /** Person queries that feed a pack. Watched, mentioned and recently viewed don't show ownership. */
 const PACK_QUERY_IDS = new Set(['userAssignedWorkItems', 'userCreatedContent', 'userTeams', 'userPullRequests', 'userCreatedLoomVideos', 'userCalendarEvents', 'userLoomMeetings', 'userWorkQuery']);
+/** Open work items in one pack, earliest due first. More than this is said in the pack (`limits`). */
+const MAX_OPEN_WORK = 100;
 const MAX_PAGES_FOR_CONTRIBUTORS = 25;
 const MAX_TEAMS = 10;
 const MAX_CANDIDATES = 15;
@@ -40,6 +42,8 @@ export function emptyContext(subject: Person, viewer: string): GatheredContext {
 
 export interface StepOutcome {
   summary: string;
+  /** Nothing in this step could be read: shown as failed, though what was gathered before it still counts. */
+  error?: string;
 }
 
 export async function runGatherStep(step: GatherStepId, ctx: GatheredContext, now: Date): Promise<StepOutcome> {
@@ -74,30 +78,48 @@ async function gatherGraph(ctx: GatheredContext): Promise<StepOutcome> {
     count: r.nodes.length,
     ...(r.unavailable ? { unavailable: r.unavailable } : {}),
     ms: r.ms,
+    ...(r.hasMore && r.ok ? { more: true } : {}),
+    ...(r.error?.kind === 'rate-limited' ? { busy: true } : {}),
     ...(r.error ? { error: r.error.message.slice(0, 200) } : {}),
   }));
   setSources(ctx, (s) => s.origin === 'graph' && PACK_QUERY_IDS.has(s.id), stats);
   const ok = stats.filter((s) => s.ok).length;
-  return { summary: `${ctx.items.length} items from ${ok} of ${stats.length} graph queries` };
+  const summary = `${ctx.items.length} items from ${ok} of ${stats.length} graph queries`;
+  if (ok) return { summary };
+  return { summary, error: stats.some((s) => s.busy) ? 'Teamwork Graph is busy right now. The pack uses Jira and Confluence instead.' : `Teamwork Graph didn't answer (${stats[0]?.error ?? 'no details'}). The pack uses Jira and Confluence instead.` };
 }
 
-async function searchAll(jql: string, fields: readonly string[], max: number): Promise<{ ok: boolean; issues: Array<{ id: string; key: string; fields: Record<string, unknown> }>; error?: string }> {
-  const issues: Array<{ id: string; key: string; fields: Record<string, unknown> }> = [];
+interface SearchAll {
+  ok: boolean;
+  issues: Array<{ id: string; key: string; fields: Record<string, unknown> }>;
+  error?: string;
+  /** It stopped at `max`, and Jira has more. */
+  more?: boolean;
+  busy?: boolean;
+}
+
+async function searchAll(jql: string, fields: readonly string[], max: number): Promise<SearchAll> {
+  const issues: SearchAll['issues'] = [];
   let token: string | undefined;
   do {
     const r = await searchIssues(jql, [...fields], Math.min(50, max - issues.length), token);
-    if (!r.ok) return { ok: false, issues, error: `${r.status}: ${r.error}` };
+    if (!r.ok) return { ok: false, issues, error: `${r.status}: ${r.error}`, ...(r.status === 429 ? { busy: true } : {}) };
     issues.push(...r.data.issues);
     token = r.data.nextPageToken;
   } while (token && issues.length < max);
-  return { ok: true, issues };
+  return { ok: true, issues, ...(token ? { more: true } : {}) };
 }
 
 async function gatherJira(ctx: GatheredContext): Promise<StepOutcome> {
   const started = Date.now();
   if (!isAccountId(ctx.subject.accountId)) throw new Error('Unexpected account id format.');
-  const open = await searchAll(openWorkJql(ctx.subject.accountId), WORK_FIELDS, 100);
+  const open = await searchAll(openWorkJql(ctx.subject.accountId), WORK_FIELDS, MAX_OPEN_WORK);
   const work = open.issues.map(parseWork);
+  delete ctx.jiraOpenWorkTotal;
+  if (open.more) {
+    const all = await approximateCount(`assignee = "${ctx.subject.accountId}" AND statusCategory != Done`);
+    if (all.ok) ctx.jiraOpenWorkTotal = all.data.count;
+  }
   const jira: Record<string, JiraWork> = Object.fromEntries(work.map((w) => [w.key, w]));
   ctx.jiraOpenWorkKnown = open.ok;
 
@@ -120,11 +142,13 @@ async function gatherJira(ctx: GatheredContext): Promise<StepOutcome> {
   const graphAssigned = ctx.sources.find((s) => s.id === 'userAssignedWorkItems');
   const ms = Date.now() - started;
   setSources(ctx, (s) => s.origin === 'jira', [
-    { id: 'jiraOpenWork', label: 'Open work (Jira)', origin: 'jira', ok: open.ok, count: work.length, ms, ...(open.error ? { error: open.error } : {}), ...(jiraOnly > 0 || graphAssigned?.ok === false ? { fallback: true } : {}) },
+    { id: 'jiraOpenWork', label: 'Open work (Jira)', origin: 'jira', ok: open.ok, count: work.length, ms, ...(open.more ? { more: true } : {}), ...(open.busy ? { busy: true } : {}), ...(open.error ? { error: open.error } : {}), ...(jiraOnly > 0 || graphAssigned?.ok === false ? { fallback: true } : {}) },
     { id: 'jiraLinked', label: 'Epics and linked items (Jira)', origin: 'jira', ok: looked.ok, count: linked.size, ...(looked.ok ? {} : { error: (looked as { error?: string }).error }) },
     { id: 'jiraEpicChildren', label: 'Other items in their epics (Jira)', origin: 'jira', ok: children.ok, count: children.issues.length, ...(children.ok ? {} : { error: (children as { error?: string }).error }) },
   ]);
-  return { summary: `${work.length} open items (${jiraOnly} not in Teamwork Graph yet), ${children.issues.length} items in their epics, ${linked.size} epics and linked items` };
+  if (!open.ok) return { summary: '', error: open.busy ? 'Jira is busy right now. Open work comes from Teamwork Graph instead.' : `Jira didn't answer (${open.error}). Open work comes from Teamwork Graph instead.` };
+  const of = open.more ? ` of ${ctx.jiraOpenWorkTotal ? `about ${ctx.jiraOpenWorkTotal}` : 'more'}` : '';
+  return { summary: `${work.length}${of} open items (${jiraOnly} not in Teamwork Graph yet), ${children.issues.length} items in their epics, ${linked.size} epics and linked items` };
 }
 
 export function people(nodes: RawNode[], queryId: string): Person[] {
@@ -227,7 +251,7 @@ async function gatherDocuments(ctx: GatheredContext, now: Date): Promise<StepOut
   const scopeKeys = [...new Set([...Object.keys(ctx.jira), ...Object.values(ctx.epicPeers).flat().map((p) => p.key)])].filter(isIssueKey).slice(0, MAX_COMMENT_SCOPE);
   const epics = Object.keys(ctx.epicOwners).filter(isIssueKey).slice(0, 50);
   const clauses = [scopeKeys.length ? keysJql(scopeKeys) : '', epics.length ? `parent in (${epics.join(', ')})` : ''].filter(Boolean);
-  const none: Awaited<ReturnType<typeof searchAll>> = { ok: true, issues: [] };
+  const none: SearchAll = { ok: true, issues: [] };
   const [around, updated] = await Promise.all([
     clauses.length ? searchAll(`(${clauses.join(' OR ')}) ORDER BY updated DESC`, COMMENT_FIELDS, 150) : Promise.resolve(none),
     searchAll(updatedJql, COMMENT_FIELDS, 50),

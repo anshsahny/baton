@@ -1,12 +1,11 @@
 // Validates every query Baton sends against the real Teamwork Graph schema, recorded from the demo
-// site in Phase 1 (test/fixtures/twg-schema.json; refresh with "Snapshot schema to logs" +
-// scripts/fixtures-from-logs.mjs). Catches unknown fields, wrong argument types, missing required
+// site in Phase 1 (test/fixtures/twg-schema.json; the tools that recorded it were removed in Phase 9,
+// see the phase-8 tag). Catches unknown fields, wrong argument types, missing required
 // arguments, fragments on non-members and FieldsConflict before anything is deployed.
 
 import { buildClientSchema, getNamedType, isObjectType, isUnionType, NoUnusedFragmentsRule, parse, specifiedRules, validate, type IntrospectionQuery } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { aliasedFields, SELECTIONS } from '../src/core/selections';
-import { SCHEMA_SNAPSHOT_QUERY } from '../src/graph/introspection';
 import { buildQueryText, ALL_QUERIES } from '../src/graph/queries';
 import { GRAPH_TYPE_SCOPES } from '../src/graph/scopes';
 import { fixture } from './helpers';
@@ -33,10 +32,6 @@ describe('queries validate against the recorded schema', () => {
   it.each(ALL_QUERIES.map((q) => [q.id, q] as const))('%s only lists real union members', (_id, q) => {
     const members = nodeUnionMembers(q.field);
     for (const t of q.nodeTypes) expect(members, `${q.field} has no member ${t}`).toContain(t);
-  });
-
-  it('the schema snapshot query validates', () => {
-    expect(validate(schema, parse(SCHEMA_SNAPSHOT_QUERY)).map((e) => e.message)).toEqual([]);
   });
 });
 

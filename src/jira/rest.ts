@@ -3,7 +3,7 @@
 // comment, create). Writes are only called from UI flows after explicit approval (CLAUDE.md).
 
 import api, { route } from '@forge/api';
-import { restResult, type RestResult } from '../core/rest';
+import { restResult, sendWithRetry, type RestResult } from '../core/rest';
 
 export interface JiraUser {
   accountId: string;
@@ -22,11 +22,15 @@ export interface JiraIssue {
 }
 
 async function call<T>(path: ReturnType<typeof route>, init?: { method?: string; body?: unknown }, okStatuses?: number[]): Promise<RestResult<T>> {
-  const res = await api.asUser().requestJira(path, {
-    method: init?.method ?? 'GET',
-    headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-  });
+  const res = await sendWithRetry(
+    () =>
+      api.asUser().requestJira(path, {
+        method: init?.method ?? 'GET',
+        headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      }),
+    { onRetry: (r) => console.warn(JSON.stringify({ event: 'rest.retry', product: 'jira', ...r })) },
+  );
   return restResult<T>(res.status, await res.text(), okStatuses);
 }
 
@@ -69,6 +73,23 @@ export function bulkUsers(accountIds: readonly string[]) {
   const params = new URLSearchParams({ maxResults: String(Math.min(50, accountIds.length)) });
   for (const id of accountIds.slice(0, 50)) params.append('accountId', id);
   return call<{ values: JiraUser[] }>(route`/rest/api/3/user/bulk?${params}`);
+}
+
+/**
+ * Current display names, read as the app: only for the weekly privacy job, which has no user and refreshes
+ * names Baton already stores. Accounts Jira doesn't return are left out. Scope: read:jira-user.
+ */
+export async function currentNames(accountIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < accountIds.length; i += 50) {
+    const params = new URLSearchParams({ maxResults: '50' });
+    for (const id of accountIds.slice(i, i + 50)) params.append('accountId', id);
+    const res = await sendWithRetry(() => api.asApp().requestJira(route`/rest/api/3/user/bulk?${params}`, { headers: { Accept: 'application/json' } }));
+    const r = restResult<{ values: JiraUser[] }>(res.status, await res.text());
+    if (!r.ok) throw new Error(`Couldn't read current names (${r.status}): ${r.error}`);
+    for (const u of r.data.values) if (u.displayName) out.set(u.accountId, u.displayName);
+  }
+  return out;
 }
 
 /** Write: approved UI flows only. */

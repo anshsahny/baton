@@ -7,9 +7,7 @@ import type { Decision, GatherStepState, HandoffReason, HandoffStatus, HandoffSu
 import type { AuditEntry, Execution, ExecutionCounts, ExecutionState, ItemAction, ItemTask } from '../core/execute';
 import type { SectionId } from '../core/handoff';
 import type { ConfluenceAccess } from '../core/rest';
-import type { ResultDiagnosis } from '../core/scopeCheck';
 import type { SeedProgress, StepId } from '../core/seedPlan';
-import type { ContextItem } from '../core/types';
 import type { Exposure, FlagKind, Level, Radar, RadarFlag, RadarPersonRow, RadarStepId, ShadowCandidate } from '../core/busfactor';
 
 export type { CheckStatus, DiagnosticCheck };
@@ -78,6 +76,8 @@ export interface HandOverPreview {
   pageTitle: string;
   decisions: number;
   risks: number;
+  /** Open work Baton didn't read (more than one pack holds), in a sentence. */
+  notCovered?: string;
   /** One comment exactly as it will be posted (as text). */
   comment?: { key: string; text: string };
   /** Why it can't run yet. */
@@ -152,51 +152,7 @@ export type HandoffPanel =
       yours: Array<{ key?: string; title: string; typeLabel: string; url?: string }>;
     };
 
-export interface AppInfo {
-  environmentType: string;
-  /** Dev tools (Raw context, schema snapshot) are shown and allowed outside production only. */
-  devTools: boolean;
-  cloudId?: string;
-}
-
-export interface QueryStat {
-  queryId: string;
-  label: string;
-  field: string;
-  operationName: string;
-  ok: boolean;
-  diagnosis: ResultDiagnosis;
-  /** Raw nodes returned (including types we don't normalise yet). */
-  nodes: number;
-  /** Nodes per `__typename`. */
-  typeCounts: Record<string, number>;
-  pages: number;
-  hasMore: boolean;
-  retries: number;
-  ms: number;
-  requestIds: string[];
-  missingScopes: string[];
-  error?: { kind: string; message: string };
-}
-
-export interface RawContextResult {
-  subject: { accountId: string; displayName: string; isSelf: boolean };
-  stats: QueryStat[];
-  items: ContextItem[];
-  /** Nodes not normalised yet, by graph type. */
-  skipped: Record<string, number>;
-  totalMs: number;
-}
-
 export type ResolverError = { error: string };
-
-export interface DumpResult {
-  ok: boolean;
-  runId?: string;
-  bytes: number;
-  chunks: number;
-  error?: string;
-}
 
 export interface DemoStepView {
   id: StepId;
@@ -246,13 +202,11 @@ export interface DiagnosticsResult {
 }
 
 export type Defs = {
-  getAppInfo: () => AppInfo;
   getDemoWorkspace: () => DemoView;
   /** Runs the next unfinished step of "Create demo workspace". Call until `done`. */
   seedDemoStep: (args: { includeTeammates?: boolean }) => DemoStepResult | ResolverError;
   removeDemoWorkspace: () => DemoRemoveResult | ResolverError;
   runDiagnostics: () => DiagnosticsResult | ResolverError;
-  getRawContext: (args: { person?: string }) => RawContextResult | ResolverError;
   /** Active people matching a name or email, as the user sees them in Jira. */
   searchPeople: (args: { query: string }) => { people: Person[] } | ResolverError;
   startHandoff: (args: { accountId: string; reason: HandoffReason; lastDay?: string }) => HandoffView | ResolverError;
@@ -272,8 +226,6 @@ export type Defs = {
   handOverStep: (args: { id: string }) => (HandoffView & { busy?: boolean }) | ResolverError;
   /** Runs the failed steps again. */
   retryHandOver: (args: { id: string }) => HandoffView | ResolverError;
-  /** Development only: runs every step again from scratch, to check nothing is made twice. */
-  replayHandOver: (args: { id: string }) => HandoffView | ResolverError;
   /** The radar tab. `projectId` picks which project's last result to show. */
   getRadar: (args: { projectId?: string }) => RadarHome | ResolverError;
   /** Starts a scan as the user. `spaceId: null` = Jira only. Then call radarStep until `done`. */
@@ -285,8 +237,4 @@ export type Defs = {
   planShadow: (args: { projectId: string; flagId: string; accountId: string }) => ShadowResult | ResolverError;
   /** The issue panel: the handoff this work item tracks, if any. */
   getHandoffPanel: () => HandoffPanel | ResolverError;
-  /** Dev: logs the introspected schema in chunks (scripts/fixtures-from-logs.mjs reassembles it). */
-  devSnapshotSchema: () => DumpResult;
-  /** Dev: logs the raw first page (5 nodes) of every person query, for scrubbed test fixtures. */
-  devRecordFixtures: (args: { person?: string }) => DumpResult;
 };

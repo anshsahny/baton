@@ -7,17 +7,18 @@ import Heading from '@atlaskit/heading';
 import Modal, { ModalBody, ModalFooter, ModalHeader, ModalTitle, ModalTransition } from '@atlaskit/modal-dialog';
 import { Box, Inline, Stack, Text } from '@atlaskit/primitives';
 import ProgressBar from '@atlaskit/progress-bar';
-import SectionMessage from '@atlaskit/section-message';
+import SectionMessage, { SectionMessageAction } from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DemoView } from '../../../../src/shared/defs';
 import { invoke } from '../api';
+import { errorText } from '../views/handoffs/format';
 import { StepLozenge } from './StatusLozenge';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-export function DemoWorkspace({ onChanged }: { onChanged: () => void }) {
+export function DemoWorkspace({ onChanged, planHandoff }: { onChanged: () => void; planHandoff: () => void }) {
   const [view, setView] = useState<DemoView | null>(null);
   const [running, setRunning] = useState<'create' | 'remove' | null>(null);
   const [currentStep, setCurrentStep] = useState<string | null>(null);
@@ -28,9 +29,12 @@ export function DemoWorkspace({ onChanged }: { onChanged: () => void }) {
   const [elapsed, setElapsed] = useState(0);
   const startedAt = useRef(0);
 
-  const load = useCallback(() => invoke('getDemoWorkspace').then(setView, (e: unknown) => setError(String(e))), []);
+  const load = useCallback(() => {
+    setError(null);
+    return invoke('getDemoWorkspace').then(setView, (e: unknown) => setError(errorText(e)));
+  }, []);
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {
@@ -72,7 +76,7 @@ export function DemoWorkspace({ onChanged }: { onChanged: () => void }) {
         setCurrentStep(res.view.steps.find((s) => s.status === 'pending' || s.status === 'failed')?.id ?? null);
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setElapsed(Date.now() - startedAt.current);
       setRunning(null);
@@ -85,20 +89,29 @@ export function DemoWorkspace({ onChanged }: { onChanged: () => void }) {
     setConfirmOpen(false);
     setRunning('remove');
     setError(null);
+    let failure: string | null = null;
     try {
       const res = await invoke('removeDemoWorkspace');
-      if ('error' in res) setError(res.error);
+      if ('error' in res) failure = res.error;
       else setRemoveResults(res);
     } catch (e) {
-      setError(String(e));
+      failure = errorText(e);
     } finally {
       await load();
+      if (failure) setError(failure);
       setRunning(null);
       onChanged();
     }
   }
 
-  if (!view) return error ? <SectionMessage appearance="error">{error}</SectionMessage> : <Spinner label="Loading demo workspace" />;
+  if (!view) {
+    if (!error) return <Spinner label="Loading demo workspace" />;
+    return (
+      <SectionMessage appearance="error" title="Couldn’t load the demo workspace" actions={<SectionMessageAction onClick={() => void load()}>Try again</SectionMessageAction>}>
+        <Text>{error}</Text>
+      </SectionMessage>
+    );
+  }
 
   const finished = view.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length;
   const total = view.steps.length;
@@ -158,6 +171,11 @@ export function DemoWorkspace({ onChanged }: { onChanged: () => void }) {
             {view.status === 'creating' && !running && !view.ownedByOther && (
               <Button appearance="primary" onClick={create}>
                 Continue creating
+              </Button>
+            )}
+            {view.status === 'complete' && !running && (
+              <Button appearance="primary" onClick={planHandoff}>
+                Plan a handoff
               </Button>
             )}
             {view.status === 'complete' && !running && !view.ownedByOther && <Button onClick={create}>Create demo workspace</Button>}

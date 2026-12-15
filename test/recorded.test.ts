@@ -1,5 +1,5 @@
-// Runs the pure pipeline over responses recorded from the demo site (scrubbed; see
-// scripts/fixtures-from-logs.mjs), so classification and normalisation are tested on real shapes.
+// Runs the pure pipeline over responses recorded from the demo site (scrubbed, with a
+// tool removed in Phase 9: see the phase-8 tag), so classification and normalisation are tested on real shapes.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

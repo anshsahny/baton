@@ -42,6 +42,7 @@ export function useRadar() {
 
   const load = useCallback(
     async (projectId?: string) => {
+      setLoadError(null);
       try {
         const r = await invoke('getRadar', projectId ? { projectId } : {});
         if ('error' in r) throw new Error(r.error);

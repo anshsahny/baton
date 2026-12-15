@@ -142,9 +142,10 @@ export function sourceLine(source: PackSource, subject: Person, now: Date): stri
 
 function gapsLine(pack: Pack): string {
   const gaps = Object.entries(pack.gaps).filter(([, v]) => v && v.length);
-  if (!gaps.length) return '';
+  const limits = Object.values(pack.limits ?? {}).map((l) => `\n\n${md(l)}`).join('');
+  if (!gaps.length) return limits;
   const label = (id: string) => SECTIONS.find((s) => s.id === id)?.label ?? id;
-  return `\n\nMay be incomplete: ${gaps.map(([id, srcs]) => `${label(id)} (${(srcs ?? []).map(md).join(', ')})`).join('; ')}.`;
+  return `${limits}\n\nMay be incomplete${pack.busy ? ', because Atlassian was busy (ask again in a minute)' : ''}: ${gaps.map(([id, srcs]) => `${label(id)} (${(srcs ?? []).map(md).join(', ')})`).join('; ')}.`;
 }
 
 // ---- get-person-context ----

@@ -1,5 +1,8 @@
 // Pure helpers for Atlassian REST responses. No Forge imports.
 
+import { parseRetryAfter } from './graphResponse';
+import { DEFAULT_RETRY_POLICY, retryDelayMs } from './retry';
+
 export type RestResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string };
 
 export function restResult<T>(status: number, text: string, okStatuses: readonly number[] = [200, 201, 204]): RestResult<T> {
@@ -22,6 +25,34 @@ export function restResult<T>(status: number, text: string, okStatuses: readonly
     /* keep raw text */
   }
   return { ok: false, status, error: message || `HTTP ${status}` };
+}
+
+interface HttpReply {
+  status: number;
+  headers?: { get(name: string): string | null };
+}
+
+export interface RetryHooks {
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  onRetry?: (info: { attempt: number; delayMs: number }) => void;
+}
+
+/**
+ * Sends a request again when the product answers 429. It refused the request before doing anything, so this
+ * is safe for writes too. Waits at least as long as Retry-After says, or gives up (and returns the 429) when
+ * that is longer than a resolver can wait. No other status is ever retried.
+ */
+export async function sendWithRetry<T extends HttpReply>(send: () => Promise<T>, hooks: RetryHooks = {}): Promise<T> {
+  const sleep = hooks.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let attempt = 0; ; attempt++) {
+    const res = await send();
+    if (res.status !== 429) return res;
+    const delayMs = retryDelayMs(attempt, { ...DEFAULT_RETRY_POLICY, maxRetries: 2 }, hooks.random ?? Math.random, parseRetryAfter(res.headers?.get('retry-after')));
+    if (delayMs === null) return res;
+    hooks.onRetry?.({ attempt, delayMs });
+    await sleep(delayMs);
+  }
 }
 
 export type ConfluenceAccess = 'ok' | 'not-connected' | 'forbidden' | 'error';

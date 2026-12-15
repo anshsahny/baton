@@ -1,10 +1,8 @@
 import Heading from '@atlaskit/heading';
 import { Box, Stack, Text } from '@atlaskit/primitives';
+import SectionMessage from '@atlaskit/section-message';
 import Spinner from '@atlaskit/spinner';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
-import { useEffect, useState } from 'react';
-import type { AppInfo } from '../../../src/shared/defs';
-import { invoke } from './api';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useForgeHistory } from './useForgeHistory';
 import { HandoffsView } from './views/handoffs';
@@ -12,7 +10,6 @@ import { ConfirmHandoff } from './views/handoffs/ConfirmHandoff';
 import { IssuePanelView } from './views/IssuePanel';
 import { RadarView } from './views/radar';
 import { PlanShadow } from './views/radar/PlanShadow';
-import { RawContextView } from './views/RawContext';
 import { SetupView } from './views/Setup';
 
 export const ISSUE_PANEL_KEY = 'baton-handoff-panel';
@@ -25,30 +22,29 @@ export interface Nav {
 interface Route {
   path: string;
   label: string;
-  render: (info: AppInfo, nav: Nav) => JSX.Element;
-  devOnly?: boolean;
+  render: (nav: Nav) => JSX.Element;
 }
 
 const ROUTES: Route[] = [
-  { path: '/handoffs', label: 'Handoffs', render: (info, nav) => <HandoffsView nav={nav} devTools={info.devTools} /> },
-  { path: '/radar', label: 'Bus-factor radar', render: () => <RadarView /> },
-  { path: '/setup', label: 'Setup', render: (info) => <SetupView info={info} /> },
-  { path: '/dev/raw-context', label: 'Raw context (dev)', render: () => <RawContextView />, devOnly: true },
+  { path: '/handoffs', label: 'Handoffs', render: (nav) => <HandoffsView nav={nav} /> },
+  { path: '/radar', label: 'Bus-factor radar', render: (nav) => <RadarView openSetup={() => nav.push('/setup')} /> },
+  { path: '/setup', label: 'Setup', render: (nav) => <SetupView planHandoff={() => nav.push('/handoffs/new')} /> },
 ];
 
 function GlobalPage() {
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const { pathname, push, ready } = useForgeHistory();
+  const { pathname, push, ready, error } = useForgeHistory();
 
-  useEffect(() => {
-    invoke('getAppInfo').then(setInfo, (e: unknown) => setError(String(e)));
-  }, []);
+  if (error)
+    return (
+      <Box padding="space.300">
+        <SectionMessage appearance="error" title="Baton couldn’t open">
+          <Text>{error} Reload the page to try again.</Text>
+        </SectionMessage>
+      </Box>
+    );
+  if (!ready) return <Spinner label="Loading Baton" />;
 
-  if (error) return <Text color="color.text.danger">Could not load Baton: {error}</Text>;
-  if (!info || !ready) return <Spinner label="Loading Baton" />;
-
-  const routes = ROUTES.filter((r) => !r.devOnly || info.devTools);
+  const routes = ROUTES;
   const found = routes.findIndex((r) => pathname.startsWith(r.path));
   const selected = found === -1 ? 0 : found;
 
@@ -65,7 +61,7 @@ function GlobalPage() {
           {routes.map((r, i) => (
             <TabPanel key={r.path}>
               <Box paddingBlock="space.200" style={{ width: '100%' }}>
-                {i === selected ? <ErrorBoundary resetKey={pathname}>{r.render(info, { pathname, push })}</ErrorBoundary> : null}
+                {i === selected ? <ErrorBoundary resetKey={pathname}>{r.render({ pathname, push })}</ErrorBoundary> : null}
               </Box>
             </TabPanel>
           ))}

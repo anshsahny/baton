@@ -5,7 +5,7 @@ import Button from '@atlaskit/button/new';
 import { Checkbox } from '@atlaskit/checkbox';
 import Heading from '@atlaskit/heading';
 import { Box, Inline, Stack, Text } from '@atlaskit/primitives';
-import SectionMessage from '@atlaskit/section-message';
+import SectionMessage, { SectionMessageAction } from '@atlaskit/section-message';
 import { token } from '@atlaskit/tokens';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Decision, DecisionChange, ItemChange, Pack, Review } from '../../../../../src/shared/defs';
@@ -36,9 +36,10 @@ interface Props {
   onChange: (changes: { items?: ItemChange[]; decisions?: DecisionChange[] }) => void;
   /** Opens the confirmation dialog. */
   onHandOver: () => void;
+  openSetup: () => void;
 }
 
-export function PackReview({ pack, review, save, onChange, onHandOver }: Props) {
+export function PackReview({ pack, review, save, onChange, onHandOver, openSetup }: Props) {
   const name = firstName(pack.subject.name);
   const state = useMemo(() => effectiveReview(pack, review), [pack, review]);
   const risks = useMemo(() => [...pack.risks].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]), [pack.risks]);
@@ -83,6 +84,8 @@ export function PackReview({ pack, review, save, onChange, onHandOver }: Props) 
   );
 
   const toggle = (p: PanelId) => setOpen((o) => ({ ...o, [p]: !o[p] }));
+  const nothing = SECTIONS.every((s) => pack.sections[s.id].every((i) => !i.needsSuccessor));
+  const failed = Object.keys(pack.gaps ?? {}).length > 0;
   const jiraOnly = pack.sections.openWork.filter((i) => i.origin === 'jira').length;
 
   return (
@@ -91,7 +94,21 @@ export function PackReview({ pack, review, save, onChange, onHandOver }: Props) 
 
       <SummaryCard ai={pack.ai} name={name} reveal={reveal} />
 
-      {pack.solo && (
+      {nothing && (
+        <SectionMessage
+          appearance={failed ? 'warning' : 'information'}
+          title={failed ? `Baton couldn’t read ${name}’s work` : `Baton found nothing to hand over for ${name}`}
+          actions={failed ? undefined : <SectionMessageAction onClick={openSetup}>Open Setup</SectionMessageAction>}
+        >
+          <Text>
+            {failed
+              ? `${pack.busy ? 'Atlassian is busy right now. Wait a minute, then rebuild the pack.' : 'Rebuild the pack to try again.'} If it keeps happening, the checks in Setup show which source isn’t answering.`
+              : `It checked their open work, code, pages, goals and meetings, as far as you can see them. If this site is new or empty, Setup can create sample data to try Baton on.`}
+          </Text>
+        </SectionMessage>
+      )}
+
+      {pack.solo && !nothing && (
         <SectionMessage appearance="information" title="No teammates found to suggest">
           <Text>{pack.soloHint ?? 'Choose who takes over each item.'}</Text>
         </SectionMessage>
@@ -156,7 +173,14 @@ export function PackReview({ pack, review, save, onChange, onHandOver }: Props) 
               )}
               {pack.gaps?.[s.id] && (
                 <SectionMessage appearance="warning" title="This section may be incomplete">
-                  <Text>Couldn’t load {pack.gaps[s.id]!.join(', ')}. Rebuild the pack to try again.</Text>
+                  <Text>
+                    Couldn’t load {pack.gaps[s.id]!.join(', ')}. {pack.busy ? 'Atlassian was busy: wait a minute, then rebuild the pack.' : 'Rebuild the pack to try again.'}
+                  </Text>
+                </SectionMessage>
+              )}
+              {pack.limits?.[s.id] && (
+                <SectionMessage appearance="information" title="Not everything is here">
+                  <Text>{pack.limits[s.id]}</Text>
                 </SectionMessage>
               )}
               {items.length === 0 && !pack.gaps?.[s.id] && <Text color="color.text.subtle">{EMPTY[s.id]}</Text>}
@@ -262,10 +286,13 @@ interface BarProps {
 function ReviewBar({ totals, save, hasAi, aiPending, onHandOver }: BarProps) {
   // Why "Hand over" can't be pressed yet, if it can't.
   const wait = aiPending ? 'Available once the summary and decisions are ready.' : save.status === 'saving' ? 'Saving your choices…' : totals.included === 0 ? 'Include at least one item to hand over.' : null;
-  const stats: Array<{ value: string; label: string; tone?: 'warning' | 'success' }> = [
+  type Stat = { value: string; label: string; tone?: 'warning' | 'success' };
+  const successors: Stat =
+    totals.missingSuccessor > 0 ? { value: String(totals.missingSuccessor), label: totals.missingSuccessor === 1 ? 'item needs a successor' : 'items need a successor', tone: 'warning' } : { value: 'All set', label: 'every item has a successor', tone: 'success' };
+  const stats: Stat[] = [
     { value: `${totals.included} of ${totals.items}`, label: 'items to hand over' },
     { value: String(totals.people), label: totals.people === 1 ? 'person taking over' : 'people taking over' },
-    totals.missingSuccessor > 0 ? { value: String(totals.missingSuccessor), label: totals.missingSuccessor === 1 ? 'item needs a successor' : 'items need a successor', tone: 'warning' } : { value: 'All set', label: 'every item has a successor', tone: 'success' },
+    ...(totals.items > 0 ? [successors] : []),
     ...(hasAi ? [{ value: `${totals.decisionsIncluded} of ${totals.decisions}`, label: 'decisions to pass on' }] : []),
   ];
   return (

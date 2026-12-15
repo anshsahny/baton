@@ -3,7 +3,7 @@
 // Spike D); check access first and fall back to a Jira-hosted pack when it isn't.
 
 import api, { route } from '@forge/api';
-import { confluenceAccess, restResult, type ConfluenceAccess, type RestResult } from '../core/rest';
+import { confluenceAccess, restResult, sendWithRetry, type ConfluenceAccess, type RestResult } from '../core/rest';
 
 export interface ConfluenceSpace {
   id: string;
@@ -26,11 +26,15 @@ export interface ConfluencePageBody {
 }
 
 async function call<T>(path: ReturnType<typeof route>, init?: { method?: string; body?: unknown }, okStatuses?: number[]): Promise<RestResult<T> & { rawText: string }> {
-  const res = await api.asUser().requestConfluence(path, {
-    method: init?.method ?? 'GET',
-    headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-  });
+  const res = await sendWithRetry(
+    () =>
+      api.asUser().requestConfluence(path, {
+        method: init?.method ?? 'GET',
+        headers: { Accept: 'application/json', ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        ...(init?.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      }),
+    { onRetry: (r) => console.warn(JSON.stringify({ event: 'rest.retry', product: 'confluence', ...r })) },
+  );
   const text = await res.text();
   return { ...restResult<T>(res.status, text, okStatuses), rawText: text.slice(0, 300) };
 }

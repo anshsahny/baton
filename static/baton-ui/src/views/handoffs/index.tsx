@@ -13,7 +13,7 @@ import type { Nav } from '../../App';
 import { Initials, Skeleton } from './bits';
 import { errorText, formatDay, formatWhen, fromToday, REASON_LABEL, STATUS } from './format';
 import { HandoffList } from './HandoffList';
-import { openConfirmHandoff, rebuild, replayHandOver, retryHandOver, useHandoff, useReview } from './hooks';
+import { openConfirmHandoff, rebuild, retryHandOver, useHandoff, useReview } from './hooks';
 import { NewHandoff } from './NewHandoff';
 import { PackReview } from './PackReview';
 import { GatherProgress } from './Progress';
@@ -22,18 +22,18 @@ import { ArrowLeftIcon } from '../../icons';
 
 const ID = /^\/handoffs\/([0-9a-f-]{36})/;
 
-export function HandoffsView({ nav, devTools = false }: { nav: Nav; devTools?: boolean }) {
+export function HandoffsView({ nav }: { nav: Nav }) {
   const { pathname, push } = nav;
   const id = ID.exec(pathname)?.[1];
   const page = id ? (
-    <HandoffDetail key={id} id={id} devTools={devTools} back={() => push('/handoffs')} open={(next) => push(`/handoffs/${next}`)} />
+    <HandoffDetail key={id} id={id} back={() => push('/handoffs')} open={(next) => push(`/handoffs/${next}`)} openSetup={() => push('/setup')} />
   ) : pathname.startsWith('/handoffs/new') ? (
     <Stack space="space.300">
       <BackLink onClick={() => push('/handoffs')} />
       <NewHandoff onStarted={(next) => push(`/handoffs/${next}`)} onCancel={() => push('/handoffs')} />
     </Stack>
   ) : (
-    <HandoffList open={(h) => push(`/handoffs/${h}`)} startNew={() => push('/handoffs/new')} />
+    <HandoffList open={(h) => push(`/handoffs/${h}`)} startNew={() => push('/handoffs/new')} openSetup={() => push('/setup')} />
   );
   return <Box style={{ maxWidth: 1040 }}>{page}</Box>;
 }
@@ -48,8 +48,8 @@ function BackLink({ onClick }: { onClick: () => void }) {
   );
 }
 
-function HandoffDetail({ id, devTools, back, open }: { id: string; devTools: boolean; back: () => void; open: (id: string) => void }) {
-  const { handoff: h, error, reload } = useHandoff(id);
+function HandoffDetail({ id, back, open, openSetup }: { id: string; back: () => void; open: (id: string) => void; openSetup: () => void }) {
+  const { handoff: h, error, refused, reload } = useHandoff(id);
   const { review, change, save } = useReview(id, h?.pack, h?.review);
   const [rebuilding, setRebuilding] = useState(false);
   const [rebuildError, setRebuildError] = useState<string | null>(null);
@@ -77,7 +77,13 @@ function HandoffDetail({ id, devTools, back, open }: { id: string; devTools: boo
     return (
       <Stack space="space.300">
         <BackLink onClick={back} />
-        <EmptyState headingLevel={2} header="This handoff isn’t available" description={`${error} Handoffs are only visible to the person who started them.`} primaryAction={<Button onClick={back}>Back to your handoffs</Button>} />
+        {refused ? (
+          <EmptyState headingLevel={2} header="This handoff isn’t available" description={`${error} Handoffs are only visible to the person who started them.`} primaryAction={<Button onClick={back}>Back to your handoffs</Button>} />
+        ) : (
+          <SectionMessage appearance="error" title="Couldn’t load this handoff" actions={<SectionMessageAction onClick={() => reload()}>Try again</SectionMessageAction>}>
+            <Text>{error}</Text>
+          </SectionMessage>
+        )}
       </Stack>
     );
   }
@@ -105,8 +111,8 @@ function HandoffDetail({ id, devTools, back, open }: { id: string; devTools: boo
             </SectionMessage>
           )}
           {error && (
-            <SectionMessage appearance="warning" title="Lost touch with Baton">
-              <Text>{error} Reload the page to pick up where it left off.</Text>
+            <SectionMessage appearance="warning" title="Lost touch with Baton" actions={<SectionMessageAction onClick={() => reload()}>Try again</SectionMessageAction>}>
+              <Text>{error} Nothing is lost: it picks up where it left off.</Text>
             </SectionMessage>
           )}
           {(h.status === 'gathering' || h.status === 'analysing') && <GatherProgress h={h} />}
@@ -120,10 +126,10 @@ function HandoffDetail({ id, devTools, back, open }: { id: string; devTools: boo
               <Text>{dialogError}</Text>
             </SectionMessage>
           )}
-          {h.status === 'ready' && h.pack && <PackReview pack={h.pack} review={review} save={save} onChange={change} onHandOver={handOver} />}
+          {h.status === 'ready' && h.pack && <PackReview pack={h.pack} review={review} save={save} onChange={change} onHandOver={handOver} openSetup={openSetup} />}
           {(h.status === 'handing-over' || h.status === 'handed-over') &&
             (h.execution ? (
-              <RunView exec={h.execution} onRetry={async () => reload(await retryHandOver(id))} {...(devTools ? { onReplay: async () => reload(await replayHandOver(id)) } : {})} />
+              <RunView exec={h.execution} onRetry={async () => reload(await retryHandOver(id))} />
             ) : (
               <SectionMessage appearance="warning" title="This handoff’s run data is missing">
                 <Text>Baton can’t show what it changed. The Handoff work item and the comments in Jira still have the details.</Text>

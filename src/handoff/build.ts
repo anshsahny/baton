@@ -5,19 +5,20 @@ import { Queue } from '@forge/events';
 import { runAi } from '../ai/analyse';
 import { forgeLlm } from '../ai/forgeLlm';
 import { executionCounts, executionState } from '../core/execute';
-import { hasPack, newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
+import { analysisStuck, hasPack, newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
 import { describeLlmError } from '../core/llm';
 import { buildPack, packDigest } from '../core/pack';
 import { applyReviewChanges, effectiveReview, type Review } from '../core/review';
 import type { HandoffView } from '../shared/defs';
 import { emptyContext, runGatherStep } from './gather';
-import { getAudit, getContext, getExecution, getPack, getRecord, getReview, listRecords, newHandoffId, putContext, putPack, putRecord, putReview } from './store';
+import { deleteContext, getAudit, getContext, getExecution, getPack, getRecord, getReview, listRecords, newHandoffId, putContext, putPack, putRecord, putReview } from './store';
 
 const queue = new Queue({ key: 'baton-jobs' });
 
 export class NotFound extends Error {}
 
-function view(id: string, rec: HandoffRecord, pack?: HandoffView['pack'], review?: Review, execution?: HandoffView['execution']): HandoffView {
+function view(id: string, stored: HandoffRecord, pack?: HandoffView['pack'], review?: Review, execution?: HandoffView['execution']): HandoffView {
+  const rec: HandoffRecord = analysisStuck(stored) ? { ...stored, status: 'failed', error: "Building the pack didn't finish in time." } : stored;
   return {
     id,
     subject: { accountId: rec.subjectId, name: rec.subjectName },
@@ -52,8 +53,10 @@ export async function startHandoff(viewer: string, subject: Person, reason: Hand
   return view(id, rec);
 }
 
-/** Runs the next gather step; after the last one, queues the analysis. Call until status isn't `gathering`. */
-/** `digest`: log a readable summary of the pack when it's built (development only: it contains names). */
+/**
+ * Runs the next gather step; after the last one, queues the analysis. Call until status isn't `gathering`.
+ * `digest`: log a readable summary of the pack when it's built (development only: it contains names).
+ */
 export async function runNextStep(viewer: string, id: string, digest = false): Promise<HandoffView> {
   const rec = await ownRecord(viewer, id);
   if (rec.status !== 'gathering') return view(id, rec);
@@ -65,10 +68,10 @@ export async function runNextStep(viewer: string, id: string, digest = false): P
     const started = Date.now();
     const step = rec.steps.find((s) => s.id === stepId)!;
     try {
-      const { summary } = await runGatherStep(stepId, ctx, new Date());
+      const { summary, error } = await runGatherStep(stepId, ctx, new Date());
       const bytes = await putContext(id, ctx);
-      Object.assign(step, { status: 'done', summary, ms: Date.now() - started });
-      console.log(JSON.stringify({ event: 'handoff.step', id, step: stepId, ok: true, ms: step.ms, summary, bytes }));
+      Object.assign(step, error ? { status: 'failed', error: error.slice(0, 300) } : { status: 'done', summary }, { ms: Date.now() - started });
+      console.log(JSON.stringify({ event: 'handoff.step', id, step: stepId, ok: !error, ms: step.ms, summary, bytes, ...(error ? { error: step.error } : {}) }));
     } catch (e) {
       // Best effort: a failed source never blocks the pack (PLAN 3.3: never show a blank pack).
       Object.assign(step, { status: 'failed', error: String((e as Error)?.message ?? e).slice(0, 300), ms: Date.now() - started });
@@ -76,14 +79,22 @@ export async function runNextStep(viewer: string, id: string, digest = false): P
     }
   }
 
-  if (!nextGatherStep(rec.steps)) {
-    rec.status = 'analysing';
-    const { jobId } = await queue.push({ body: { kind: 'analyse', handoffId: id, digest } });
-    rec.jobId = jobId;
-    console.log(JSON.stringify({ event: 'handoff.queued', id, jobId }));
-  }
+  const last = !nextGatherStep(rec.steps);
+  if (last) rec.status = 'analysing';
   rec.updatedAt = new Date().toISOString();
+  // Saved before the job is queued: the job only runs for a handoff that is being analysed, and a save
+  // after it could undo what the job wrote.
   await putRecord(id, rec);
+  if (last) {
+    try {
+      const { jobId } = await queue.push({ body: { kind: 'analyse', handoffId: id, digest } });
+      console.log(JSON.stringify({ event: 'handoff.queued', id, jobId }));
+    } catch (e) {
+      rec.status = 'gathering'; // every step is done, so the next call only queues the job again
+      await putRecord(id, rec);
+      throw e;
+    }
+  }
   return view(id, rec);
 }
 
@@ -122,6 +133,11 @@ export async function analyseHandoff(id: string, digest = false): Promise<void> 
     console.warn(JSON.stringify({ event: 'handoff.analysed', id, ok: false, error: 'record missing' }));
     return;
   }
+  // Forge can deliver a job twice. The first run deletes the gathered text, so a second must not run.
+  if (rec.status !== 'analysing') {
+    console.warn(JSON.stringify({ event: 'handoff.analysed', id, skipped: rec.status }));
+    return;
+  }
   try {
     const ctx = await getContext(id);
     if (!ctx) throw new Error('Gathered data is missing.');
@@ -138,14 +154,15 @@ export async function analyseHandoff(id: string, digest = false): Promise<void> 
     await putRecord(id, rec);
     // The pack is already stored and ready: an AI failure must not mark it failed.
     await addAi(id, rec, ctx, pack, digest).catch((e) => console.error(JSON.stringify({ event: 'ai.failed', id, error: describeLlmError(e) })));
-    return;
   } catch (e) {
     rec.status = 'failed';
     rec.error = String((e as Error)?.message ?? e).slice(0, 300);
     console.error(JSON.stringify({ event: 'handoff.analysed', id, ok: false, ms: Date.now() - started, error: rec.error }));
+    rec.updatedAt = new Date().toISOString();
+    await putRecord(id, rec);
   }
-  rec.updatedAt = new Date().toISOString();
-  await putRecord(id, rec);
+  // The text of their comments and pages was only needed here; "Try again" reads it all afresh.
+  await deleteContext(id).catch((e) => console.warn(JSON.stringify({ event: 'handoff.context.kept', id, error: String((e as Error)?.message ?? e).slice(0, 200) })));
 }
 
 /** The LLM part (Phase 4). Never fails the pack: problems end up in `pack.ai.note`. */

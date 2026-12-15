@@ -66,14 +66,15 @@ async function heldAlone(viewer: string, accountId: string) {
   return radar && flags.length ? { radar, flags } : undefined;
 }
 
-const handoffLink = (id: string | undefined, name: string) => (id ? batonLink(`/handoffs/${id}`, `Open your handoff for ${name} in Baton`) : batonLink('/handoffs/new', `Start a handoff for ${name} in Baton`));
+const handoffLink = (call: ActionCall, id: string | undefined, name: string) =>
+  id ? batonLink(call, `/handoffs/${id}`, `Open your handoff for ${name} in Baton`) : batonLink(call, '/handoffs/new', `Start a handoff for ${name} in Baton`);
 
 export const getPersonContext = action('get-person-context', async (payload, call) => {
   const who = await resolvePerson(payload.person, call);
   if (isResult(who)) return who;
   // What they hold now: always a live read (or one from the last 15 minutes), plus the latest radar scan.
   const [found, held, saved] = await Promise.all([livePack(call, who.person), heldAlone(call.viewer, who.person.accountId), savedHandoff(call.viewer, who.person.accountId, 'open')]);
-  const baton = await handoffLink(saved?.id, who.person.name);
+  const baton = await handoffLink(call, saved?.id, who.person.name);
   return personContextAnswer(found.pack, found.source, { baton, ...(held ? { heldAlone: held } : {}) }, new Date());
 });
 
@@ -82,7 +83,7 @@ export const getHandoffPack = action('get-handoff-pack', async (payload, call) =
   if (isResult(who)) return who;
   // One call for a whole handoff: the pack, what they hold alone, and the first decisions.
   const [found, held] = await Promise.all([packFor(call, who.person), heldAlone(call.viewer, who.person.accountId)]);
-  return handoffPackAnswer(found.pack, found.source, { baton: await handoffLink(found.handoffId, who.person.name), siteUrl: await site(), ...(held ? { heldAlone: held } : {}) }, new Date(), found.review);
+  return handoffPackAnswer(found.pack, found.source, { baton: await handoffLink(call, found.handoffId, who.person.name), siteUrl: await site(call), ...(held ? { heldAlone: held } : {}) }, new Date(), found.review);
 });
 
 export const suggestSuccessors = action('suggest-successors', async (payload, call) => {
@@ -94,23 +95,23 @@ export const suggestSuccessors = action('suggest-successors', async (payload, ca
   const asked = workItemKey(payload.workItem);
   const fromJira = call.issueKey && keys.has(call.issueKey) ? call.issueKey : undefined;
   const workItem = asked ?? fromJira;
-  return successorsAnswer(found.pack, found.source, { baton: await handoffLink(found.handoffId, who.person.name) }, new Date(), { ...(workItem ? { workItem } : {}), ...(found.review ? { review: found.review } : {}) });
+  return successorsAnswer(found.pack, found.source, { baton: await handoffLink(call, found.handoffId, who.person.name) }, new Date(), { ...(workItem ? { workItem } : {}), ...(found.review ? { review: found.review } : {}) });
 });
 
 export const getDecisions = action('get-decisions', async (payload, call) => {
   const who = await resolvePerson(payload.person, call);
   if (isResult(who)) return who;
   // Decisions stay true after a handoff, so a handed-over one counts here.
-  const found = await savedPack(call.viewer, who.person.accountId, 'any');
-  if (!found || found.source.kind !== 'handoff') return noDecisionsYet(who.person, { baton: await handoffLink(undefined, who.person.name) });
-  return decisionsAnswer(found.pack, found.source, { baton: await handoffLink(found.handoffId, who.person.name), siteUrl: await site() }, new Date(), found.review);
+  const found = await savedPack(call, who.person.accountId, 'any');
+  if (!found || found.source.kind !== 'handoff') return noDecisionsYet(who.person, { baton: await handoffLink(call, undefined, who.person.name) });
+  return decisionsAnswer(found.pack, found.source, { baton: await handoffLink(call, found.handoffId, who.person.name), siteUrl: await site(call) }, new Date(), found.review);
 });
 
 export const findSinglePointsOfFailure = action('find-single-points-of-failure', async (payload, call) => {
   const home = await getRadarHome(call.viewer);
   if ('error' in home) throw new ActionFailure(home.error);
   const projects = home.places.projects;
-  const radarLink = await batonLink('/radar', 'Open the bus-factor radar in Baton');
+  const radarLink = await batonLink(call, '/radar', 'Open the bus-factor radar in Baton');
   // `scope` was this input's name before 9.19.0; MCP clients that cached the old tool list still send it.
   const asked = payload.project ?? payload.scope;
   const scope = typeof asked === 'string' ? asked.trim() : '';

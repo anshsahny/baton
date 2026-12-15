@@ -9,6 +9,7 @@ import Spinner from '@atlaskit/spinner';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DiagnosticCheck, DiagnosticsResult } from '../../../../src/shared/defs';
 import { invoke } from '../api';
+import { errorText } from '../views/handoffs/format';
 import { CheckLozenge } from './StatusLozenge';
 
 const RECHECK_MS = 15000;
@@ -71,7 +72,7 @@ export function Diagnostics({ refreshKey }: { refreshKey: number }) {
         }
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }

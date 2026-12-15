@@ -12,7 +12,7 @@ import {
   originOf,
   pickTrackerType,
   planItems,
-  replayAll,
+  isTrackerOf,
   refOf,
   retryFailed,
   type Execution,
@@ -138,28 +138,25 @@ describe('running order and state', () => {
     expect(c.pending).toBe(runnable.length - 3);
   });
 
-  it('runs every step again as if nothing had been saved, keeping who items were moved from', () => {
-    const exec = execution();
-    Object.assign(exec.tracker, { status: 'done', attempts: 1, key: 'PHX-120', id: '1', url: 'https://x.atlassian.net/browse/PHX-120' });
-    Object.assign(exec.page, { status: 'done', attempts: 1, id: '9', url: 'https://x.atlassian.net/wiki/x', version: 2 });
-    const [moved, left] = exec.items.filter((i) => i.action === 'reassign');
-    Object.assign(moved, { status: 'done', attempts: 1, assignee: { before: ME, after: moved.successor }, commentId: '100' });
-    Object.assign(left, { status: 'skipped', action: 'changed' });
-    Object.assign(exec.finish, { status: 'done', attempts: 1 });
-    exec.finishedAt = '2026-12-13T10:00:00Z';
+  it('only treats the work item it created as the tracker, wherever that was moved', () => {
+    const exec = { tracker: { status: 'done' as const, attempts: 1, project: PROJECT, summary: 'x', key: 'PHX-120', id: '10120' } };
+    expect(isTrackerOf(exec, { key: 'PHX-120', id: '10120' })).toBe(true);
+    expect(isTrackerOf(exec, { key: 'OPS-4', id: '10120' })).toBe(true);
+    // The old key now belongs to another work item.
+    expect(isTrackerOf(exec, { key: 'PHX-120', id: '99999' })).toBe(false);
+    expect(isTrackerOf(exec, { key: 'PHX-5', id: '10005' })).toBe(false);
+    expect(isTrackerOf(exec, { key: 'PHX-120' })).toBe(true);
+    expect(isTrackerOf({ tracker: { status: 'failed', attempts: 1, project: PROJECT, summary: 'x' } }, { key: 'PHX-5', id: '10005' })).toBe(false);
+  });
 
-    replayAll(exec, new Date('2026-12-13T11:00:00Z'));
-    expect(exec.tracker).toMatchObject({ status: 'pending', attempts: 1 });
-    expect(exec.tracker.key).toBeUndefined();
-    expect(exec.page).toMatchObject({ status: 'pending', attempts: 1 });
-    expect(exec.page.id).toBeUndefined();
-    expect(moved).toMatchObject({ status: 'pending', assignee: { before: ME } });
-    expect(moved.commentId).toBeUndefined();
-    expect(left.status).toBe('skipped');
-    expect(exec.finish.status).toBe('pending');
-    expect(exec.finishedAt).toBeUndefined();
-    expect(nextStep(exec)?.kind).toBe('tracker');
-    expect(executionCounts(exec).reassigned).toBe(1);
+  it('says in the handover what it does not cover', () => {
+    const limited: Pack = { ...pack, limits: { openWork: "Sam has about 212 open work items. Baton read 100 of them, the earliest due dates first; the rest aren't included." } };
+    const content = contentFor(limited, emptyReview(), planItems(limited, emptyReview()));
+    expect(content.notCovered).toContain('about 212');
+    const exec = { ...execution(), ...content };
+    expect(adfToText(trackerAdf(exec))).toContain('Not everything is here: Sam has about 212 open work items.');
+    expect(storageToText(pageStorage(exec))).toContain('Sam has about 212 open work items.');
+    expect(contentFor(pack, emptyReview(), planItems(pack, emptyReview()))).not.toHaveProperty('notCovered');
   });
 
   it('counts a work item as reassigned when Jira moved it, even if its comment then failed', () => {

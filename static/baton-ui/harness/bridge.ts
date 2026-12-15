@@ -4,13 +4,17 @@
 // Scenarios: list (default), list-empty, list-loading, wizard, progress, ai-pending, review,
 // save-error, failed, missing, live (the whole flow, simulated), handing-over, handed-over,
 // panel (the issue panel, as the person who ran the handoff) and panel-viewer (as a new owner).
-// Radar: radar, radar-empty, radar-scanning, radar-clear (harness/radar.ts).
+// Error states (Phase 9): load-error, list-error, stuck, busy, limits, empty-pack, boot-error, no-history, no-me.
+// Setup: setup (demo workspace created), setup-error (both parts fail the first time).
+// Radar: radar, radar-empty, radar-scanning, radar-clear, radar-error, radar-no-projects (harness/radar.ts).
 // From review or live, "Hand over…" opens the confirmation in an iframe, as Forge's modal does, and
 // running it is simulated by harness/run.ts.
 
 import { setGlobalTheme } from '@atlaskit/tokens/set-global-theme';
 import { pendingAi, type Pack } from '../../../src/core/handoff';
-import type { HandoffView } from '../../../src/shared/defs';
+import { newSeedState, seedProgress, STEPS, type SeedFixture } from '../../../src/core/seedPlan';
+import phoenix from '../../../src/seed/fixtures/phoenix.json';
+import type { DemoView, HandoffView } from '../../../src/shared/defs';
 import { buildDemo, IDS, listViews, PEOPLE, ReviewStore, steps, SUBJECT, view as viewOf } from './data';
 import { radarHandlers } from './radar';
 import { panel, preview, retry, runAll, start, step, viewOf as runView, type Run } from './run';
@@ -34,10 +38,20 @@ const START: Record<string, string> = {
   'handed-over': `/handoffs/${IDS.review}`,
   failed: `/handoffs/${IDS.failed}`,
   missing: `/handoffs/${IDS.missing}`,
+  'load-error': `/handoffs/${IDS.review}`,
+  stuck: `/handoffs/${IDS.review}`,
+  busy: `/handoffs/${IDS.review}`,
+  limits: `/handoffs/${IDS.review}`,
+  'empty-pack': `/handoffs/${IDS.review}`,
+  'no-me': '/handoffs/new',
+  setup: '/setup',
+  'setup-error': '/setup',
   radar: '/radar',
   'radar-empty': '/radar',
   'radar-scanning': '/radar',
   'radar-clear': '/radar',
+  'radar-error': '/radar',
+  'radar-no-projects': '/radar',
 };
 
 // The live scenario: a handoff that gathers step by step, analyses, then gets its AI part.
@@ -78,6 +92,22 @@ async function getHandoff(id: string): Promise<unknown> {
   return withRun((await getHandoffView(id)) as HandoffView);
 }
 
+/** The pack as it looks when sources were busy, when Baton stopped at its limits, or when there's nothing to find. */
+function errorPack(ready: Pack): Pack {
+  if (scenario === 'busy') return { ...ready, busy: true, gaps: { inFlightCode: ['pull requests'], commitments: ['goals and projects', 'meetings'] } };
+  if (scenario === 'limits') {
+    return { ...ready, limits: { openWork: "Sam has about 212 open work items. Baton read 100 of them, the earliest due dates first; the rest aren't included.", knowledge: 'Teamwork Graph has more than Baton reads at once, so some items may be missing here (pages they created).' } };
+  }
+  if (scenario === 'empty-pack') return { ...ready, sections: { openWork: [], inFlightCode: [], knowledge: [], commitments: [] }, risks: [], solo: true, gaps: {}, ai: { ...ready.ai!, decisions: [], summary: { overview: [], risks: [] } } };
+  return ready;
+}
+
+let failures = 0;
+/** Fails the first call, so "Try again" can be seen working. */
+const failOnce = () => {
+  if (failures++ === 0) throw new Error('There was an error invoking the function.');
+};
+
 async function getHandoffView(id: string): Promise<unknown> {
   const { ready, pending } = await demo;
   if (id === IDS.live) return liveView();
@@ -85,21 +115,34 @@ async function getHandoffView(id: string): Promise<unknown> {
   if (!known) return { error: 'No such handoff.' };
   if (scenario === 'progress' && id === IDS.gathering) return { ...known, steps: steps(2) };
   if (known.status !== 'ready') return known;
-  const pack = scenario === 'ai-pending' ? { ...pending, ai: pendingAi(new Date()) } : ready;
+  if (scenario === 'stuck') return { ...known, status: 'failed', failure: "Building the pack didn't finish in time." };
+  const pack = scenario === 'ai-pending' ? { ...pending, ai: pendingAi(new Date()) } : errorPack(ready);
   return { ...known, pack, review: reviews.get(id) };
 }
 
 const handlers: Record<string, (p: Record<string, unknown>) => Promise<unknown>> = {
   ...radarHandlers(scenario),
-  getAppInfo: async () => ({ environmentType: 'DEVELOPMENT', devTools: false }),
-  getMe: async () => SUBJECT,
+  getMe: async () => (scenario === 'no-me' ? { error: 'Jira did not answer (503).' } : SUBJECT),
   searchPeople: async ({ query }) => {
     await sleep(200);
     const q = String(query).toLowerCase();
     return { people: PEOPLE.filter((p) => p.name.toLowerCase().includes(q)) };
   },
+  getDemoWorkspace: async () => {
+    if (scenario === 'setup-error') failOnce();
+    const finished = { ...newSeedState('acc-me', true, new Date()), status: 'complete' as const };
+    return { status: 'complete', project: { key: 'PHX' }, space: { key: 'PHX' }, steps: STEPS.map((s) => ({ id: s.id, label: s.label, status: 'done', ms: 2400 })), progress: seedProgress(finished, phoenix as SeedFixture), teammates: ['Ada Stone', 'Alana Park', 'Cassi Moreau'], activeMs: 41_000 } satisfies DemoView;
+  },
+  runDiagnostics: async () => {
+    if (scenario === 'setup-error' && failures < 3) {
+      failures++;
+      return { error: 'Jira did not answer (503).' };
+    }
+    return { user: 'Sam Rivera', environment: 'DEVELOPMENT', checks: [{ id: 'jira', title: 'Jira', status: 'ok', summary: 'Connected', ms: 120 }], overall: { status: 'ok', counts: { ok: 1 } }, ranAt: new Date().toISOString(), totalMs: 120 };
+  },
   listHandoffs: async () => {
     if (scenario === 'list-loading') return never();
+    if (scenario === 'list-error') failOnce();
     if (scenario === 'list-empty') return { handoffs: [] };
     await runsReady;
     const all = listViews((await demo).ready);
@@ -118,6 +161,7 @@ const handlers: Record<string, (p: Record<string, unknown>) => Promise<unknown>>
   },
   getHandoff: async ({ id }) => {
     await sleep(150);
+    if (scenario === 'load-error') failOnce();
     return getHandoff(String(id));
   },
   saveReview: async ({ id, items, decisions }) => {
@@ -128,7 +172,7 @@ const handlers: Record<string, (p: Record<string, unknown>) => Promise<unknown>>
   },
   previewHandOver: async ({ id }) => {
     await sleep(900);
-    return preview(String(id), (await demo).ready, reviews.get(String(id)));
+    return preview(String(id), errorPack((await demo).ready), reviews.get(String(id)));
   },
   startHandOver: async ({ id, projectId, spaceId }) => {
     await sleep(600);
@@ -187,12 +231,15 @@ const history = {
 };
 
 export const view = {
-  theme: { enable: async () => void (await setGlobalTheme({ colorMode: params.get('theme') === 'dark' ? 'dark' : 'light', light: 'light', dark: 'dark' })) },
+  theme: { enable: async () => scenario === 'boot-error' ? Promise.reject(new Error('no bridge')) : void (await setGlobalTheme({ colorMode: params.get('theme') === 'dark' ? 'dark' : 'light', light: 'light', dark: 'dark' })) },
   getContext: async () => ({
     moduleKey: scenario.startsWith('panel') ? 'baton-handoff-panel' : 'baton-page',
     ...(modalContext ? { extension: { modal: JSON.parse(modalContext) } } : {}),
   }),
-  createHistory: async () => history,
+  createHistory: async () => {
+    if (scenario === 'no-history') throw new Error('The page’s address isn’t available.');
+    return history;
+  },
   close: async (payload?: unknown) => parent.__harnessCloseModal?.(payload),
 };
 

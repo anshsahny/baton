@@ -113,7 +113,7 @@ function jiraItem(w: JiraWork, first: string): PackItem {
   return { id: `jira-issue:${w.id}`, type: 'workItem', typeLabel: w.issueType ?? 'Work item', title: w.summary, key: w.key, ...(w.url ? { url: w.url } : {}), why: `Assigned to ${first}`, origin: 'jira', needsSuccessor: true, successors: [] };
 }
 
-const sig = (p: Person | undefined, kind: Signal['kind'], label: string, count?: number): Signal[] => (p ? [{ accountId: p.accountId, name: p.name, kind, label, ...(count ? { count } : {}) }] : []);
+const sig = (p: Person | undefined, kind: Signal['kind'], label: string, count?: number): Signal[] => (p && !p.app ? [{ accountId: p.accountId, name: p.name, kind, label, ...(count ? { count } : {}) }] : []);
 
 /** Item-level signals: people tied to this specific item. */
 export function itemSignals(item: PackItem, ctx: GatheredContext): Signal[] {
@@ -237,6 +237,24 @@ export function sectionGaps(ctx: GatheredContext): Partial<Record<SectionId, str
   return gaps;
 }
 
+/**
+ * Where Baton stopped reading at its own limits. Nothing failed, so these aren't gaps, but a pack must
+ * never look complete when it isn't.
+ */
+export function sectionLimits(ctx: GatheredContext, openWork: number): Partial<Record<SectionId, string>> {
+  const byId = new Map(ctx.sources.map((s) => [s.id, s]));
+  const limits: Partial<Record<SectionId, string>> = {};
+  if (byId.get('jiraOpenWork')?.more) {
+    const total = ctx.jiraOpenWorkTotal !== undefined && ctx.jiraOpenWorkTotal > openWork ? `about ${ctx.jiraOpenWorkTotal}` : `more than ${openWork}`;
+    limits.openWork = `${firstName(ctx.subject.name)} has ${total} open work items. Baton read ${openWork} of them, the earliest due dates first; the rest aren't included.`;
+  }
+  for (const section of SECTION_IDS) {
+    const labels = SOURCE_SECTIONS.filter((src) => src.sections.includes(section) && byId.get(src.id)?.ok && byId.get(src.id)?.more).map((src) => src.label);
+    if (labels.length) limits[section] = `Teamwork Graph has more than Baton reads at once, so some items may be missing here (${labels.join(', ')}).`;
+  }
+  return limits;
+}
+
 export function buildPack(ctx: GatheredContext, opts: { now: Date; lastDay?: string }): Pack {
   const sections = classifyItems(ctx, opts.now);
   const all = Object.values(sections).flat();
@@ -253,6 +271,7 @@ export function buildPack(ctx: GatheredContext, opts: { now: Date; lastDay?: str
   const solo = all.every((i) => i.successors.length === 0);
   const first = firstName(ctx.subject.name);
   const teamNames = ctx.teams.map((t) => t.name).slice(0, 3);
+  const limits = sectionLimits(ctx, sections.openWork.length);
   return {
     version: 1,
     subject: ctx.subject,
@@ -262,6 +281,8 @@ export function buildPack(ctx: GatheredContext, opts: { now: Date; lastDay?: str
     risks: findRisks(sections, ctx, opts),
     solo,
     gaps: sectionGaps(ctx),
+    ...(ctx.sources.some((s) => !s.ok && s.busy) ? { busy: true } : {}),
+    ...(Object.keys(limits).length ? { limits } : {}),
     ...(solo ? { soloHint: `Baton found nobody who works with ${first} yet, so choose a teammate for each item.${teamNames.length ? ` ${first}'s teams: ${teamNames.join(', ')}.` : ''}` } : {}),
     sources: ctx.sources,
   };

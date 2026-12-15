@@ -85,6 +85,7 @@ export function trackerAdf(exec: Execution, final = false): Node {
   const content: Node[] = [para(strong(subject.name), text(` is ${context(exec)}. ${reviewer} reviewed this handoff in Baton.`))];
   if (exec.page.url) content.push(para(text('Handover page: '), link(exec.page.title, exec.page.url)));
   else if (exec.page.status === 'skipped' && exec.page.note) content.push(para(em(exec.page.note)));
+  if (exec.notCovered) content.push(para(strong('Not everything is here: '), text(exec.notCovered)));
 
   if (exec.summary.length) {
     content.push(heading(3, 'Summary'));
@@ -156,6 +157,7 @@ export function pageStorage(exec: Execution): string {
   const out: string[] = [];
   out.push(`<p><strong>${esc(subject.name)}</strong> is ${esc(context(exec))}. ${esc(reviewer)} reviewed this handoff in Baton on ${esc(formatDate(exec.startedAt))}.</p>`);
   if (exec.tracker.key) out.push(`<p>Tracked in ${a(exec.tracker.key, exec.tracker.url)}.</p>`);
+  if (exec.notCovered) out.push(`<p><strong>Not everything is here:</strong> ${esc(exec.notCovered)}</p>`);
 
   if (exec.summary.length) {
     out.push('<h2>Summary</h2>');

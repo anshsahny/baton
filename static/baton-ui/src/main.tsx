@@ -12,4 +12,11 @@ async function boot() {
   createRoot(document.getElementById('root')!).render(<App moduleKey={context.moduleKey} {...(modal ? { modal } : {})} />);
 }
 
-void boot();
+// Without this, a failed start leaves an empty frame. Plain DOM: nothing else is known to work here.
+boot().catch((e: unknown) => {
+  console.error('Baton failed to start', e);
+  const p = document.createElement('p');
+  p.setAttribute('role', 'alert');
+  p.textContent = 'Baton couldn’t start. Reload the page to try again.';
+  document.getElementById('root')!.replaceChildren(p);
+});

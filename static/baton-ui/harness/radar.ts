@@ -2,7 +2,8 @@
 // ranking, with a scan that steps like the real one and a simulated "Plan a shadow".
 //
 // Scenarios: radar (a finished scan), radar-empty (never scanned), radar-scanning (stuck on page
-// editors), radar-clear (nothing depends on one person).
+// editors), radar-clear (nothing depends on one person), radar-error (the first load fails),
+// radar-no-projects (a site with nothing in it, and Baton not on Confluence).
 
 import { buildRadar, RADAR_STEPS, shadowSummary, type Radar } from '../../../src/core/busfactor';
 import type { RadarHome, RadarScanView, ShadowPlan, ShadowResult } from '../../../src/shared/defs';
@@ -35,6 +36,7 @@ export function radarHandlers(scenario: string): Record<string, (p: Record<strin
           done: false,
         }
       : null;
+  let failures = 0;
   const SUMMARY = {
     work: '5 open epics, 23 work items',
     pages: '8 pages: 8 from Teamwork Graph, 0 from page history',
@@ -44,6 +46,8 @@ export function radarHandlers(scenario: string): Record<string, (p: Record<strin
   return {
     getRadar: async ({ projectId }) => {
       await sleep(250);
+      if (scenario === 'radar-error' && failures++ === 0) throw new Error('There was an error invoking the function.');
+      if (scenario === 'radar-no-projects') return { places: { projects: [], confluence: { access: 'not-connected', spaces: [] }, defaultSpaceId: null }, radar: null, scan: null } satisfies RadarHome;
       const home: RadarHome = {
         places: {
           projects: [PROJECT, { id: '10001', key: 'MOBL', name: 'Mobile app' }],

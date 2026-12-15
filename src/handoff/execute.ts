@@ -17,29 +17,31 @@ import {
   defaultSpace,
   executionCounts,
   executionState,
+  isTrackerOf,
   markerText,
   newExecution,
   nextStep,
   originOf,
   pickTrackerType,
   planItems,
-  replayAll,
   retryFailed,
   type AuditEntry,
   type Execution,
   type ItemTask,
 } from '../core/execute';
-import { upgradePack, type HandoffRecord, type Person } from '../core/handoff';
+import { upgradePack, type HandoffRecord, type Pack, type Person } from '../core/handoff';
 import { commentAdf, pageStorage, trackerAdf } from '../core/handoverContent';
 import { mapLimit } from '../core/concurrency';
 import { isIssueKey, jiraPerson, keysJql } from '../core/jiraParse';
+import { KEEP_DAYS } from '../core/privacy';
 import { confluenceAccess } from '../core/rest';
+import type { Review } from '../core/review';
 import { adfSignature, adfToText, storageToText } from '../core/text';
 import * as conf from '../confluence/rest';
 import * as jira from '../jira/rest';
 import type { HandOverPreview, HandoffPanel, HandoffView } from '../shared/defs';
 import { getHandoff, NotFound, ownRecord } from './build';
-import { appendAudit, getExecution, getPack, getRecord, getReview, putExecution, putRecord, releaseRunLock, takeRunLock } from './store';
+import { appendAudit, getExecution, getPack, getRecord, getReview, putExecution, putPack, putRecord, putReview, releaseRunLock, takeRunLock } from './store';
 
 /** Issue property on the Handoff work item: ids only (anyone who can see the issue can read it). */
 export const HANDOFF_PROPERTY = 'baton-handoff';
@@ -73,6 +75,8 @@ async function assignees(keys: readonly string[]): Promise<Map<string, Person | 
 
 interface Prepared {
   rec: HandoffRecord;
+  pack: Pack;
+  review: Review;
   items: ItemTask[];
   current: Map<string, Person | null>;
   content: ReturnType<typeof contentFor>;
@@ -116,7 +120,7 @@ async function prepare(viewer: string, id: string): Promise<Prepared | { error: 
     if (t.action === 'changed') Object.assign(t, { status: 'skipped', note: changedNote(now) });
     if (t.action === 'already') t.note = `Already assigned to ${t.successor!.name}: they get the comment only.`;
   }
-  return { rec, items, current, content: contentFor(pack, review, items) };
+  return { rec, pack, review, items, current, content: contentFor(pack, review, items) };
 }
 
 export async function confluenceSpaces(): Promise<HandOverPreview['confluence']> {
@@ -176,6 +180,7 @@ export async function previewHandOver(viewer: string, id: string): Promise<HandO
     pageTitle: draft.page.title,
     decisions: prep.content.decisions.length,
     risks: prep.content.risks.length,
+    ...(prep.content.notCovered ? { notCovered: prep.content.notCovered } : {}),
     ...(sample ? { comment: { key: sample.key!, text: adfToText(commentAdf(draft, sample)) } } : {}),
     blockers,
   };
@@ -222,6 +227,7 @@ export async function startHandOver(viewer: string, id: string, choice: { projec
     await putExecution(id, exec);
     const c = executionCounts(exec);
     const rec = prep.rec;
+    await Promise.all([putPack(id, prep.pack, KEEP_DAYS.run), putReview(id, prep.review, KEEP_DAYS.run)]);
     rec.status = 'handing-over';
     if (rec.summary) rec.summary.execution = { state: 'running', reassigned: 0, commented: 0, failed: 0 };
     rec.updatedAt = now.toISOString();
@@ -312,27 +318,6 @@ export async function retryHandOver(viewer: string, id: string): Promise<Handoff
     await putRecord(id, rec);
     await appendAudit(id, [{ at: rec.updatedAt, by: viewer, action: 'run.retry', target: `${n} step${n === 1 ? '' : 's'}`, ok: true }]);
     log('handoff.run.retry', { id, steps: n });
-  } finally {
-    await releaseRunLock(id);
-  }
-  return getHandoff(viewer, id);
-}
-
-/** Development check (resolver allows it outside production only): runs every step again from scratch. */
-export async function replayHandOver(viewer: string, id: string): Promise<HandoffView | { error: string }> {
-  const rec = await ownRecord(viewer, id);
-  if (rec.status !== 'handed-over') return { error: 'Run it again once it has finished.' };
-  if (!(await takeRunLock(id))) return { error: 'This handoff is busy. Try again in a moment.' };
-  try {
-    const exec = await getExecution(id);
-    if (!exec) return { error: "This handoff's run data is missing." };
-    const n = replayAll(exec, new Date());
-    await putExecution(id, exec);
-    rec.status = 'handing-over';
-    rec.updatedAt = exec.updatedAt;
-    await putRecord(id, rec);
-    await appendAudit(id, [{ at: rec.updatedAt, by: viewer, action: 'run.retry', target: `${n} steps`, ok: true, detail: 'Development check: every step runs again as if it had stopped before saving. Nothing should be made twice.' }]);
-    log('handoff.run.replay', { id, steps: n });
   } finally {
     await releaseRunLock(id);
   }
@@ -549,14 +534,17 @@ async function runFinish(exec: Execution, audit: AuditEntry[]): Promise<void> {
 // ---- Issue panel ----
 
 /** What the Baton panel shows on a Handoff work item. The full detail is only for the person who ran it. */
-export async function handoffPanel(viewer: string, issueKey: string): Promise<HandoffPanel> {
-  if (!isIssueKey(issueKey)) return { kind: 'none' };
-  const prop = await jira.getIssueProperty<{ handoffId?: string }>(issueKey, HANDOFF_PROPERTY);
+export async function handoffPanel(viewer: string, issue: { key: string; id?: string }): Promise<HandoffPanel> {
+  if (!isIssueKey(issue.key)) return { kind: 'none' };
+  const prop = await jira.getIssueProperty<{ handoffId?: string }>(issue.key, HANDOFF_PROPERTY);
   if (!prop.ok) return { kind: 'error', message: `Couldn't read this work item (${prop.status}).` };
   const handoffId = prop.data?.handoffId;
   if (typeof handoffId !== 'string' || !handoffId) return { kind: 'none' };
   const [rec, exec] = await Promise.all([getRecord(handoffId), getExecution(handoffId)]);
   if (!rec || !exec) return { kind: 'missing' };
+  // Only on the work item this handoff created. Anyone who can edit a work item can set its properties, so
+  // without this, a handoff's id copied onto another work item would show its summary there.
+  if (!isTrackerOf(exec, issue)) return { kind: 'none' };
   const own = rec.createdBy === viewer;
   const counts = executionCounts(exec);
   // Items handed to the viewer: the same list the work item's description already shows them.

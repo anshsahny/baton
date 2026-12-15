@@ -52,6 +52,7 @@ async function inBatches<T>(items: readonly T[], size: number, fn: (item: T) => 
 
 const loadState = () => kvs.get<SeedState>(STATE_KEY);
 const saveState = (s: SeedState) => kvs.set(STATE_KEY, s);
+export const saveDemoState = saveState;
 
 /** A 60 s lock so two clicks (or two people) can't create things twice. */
 async function withLock<T>(fn: () => Promise<T>): Promise<T | 'busy'> {

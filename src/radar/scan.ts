@@ -32,6 +32,7 @@ import {
 import { mapLimit } from '../core/concurrency';
 import { originOf, pickTrackerType } from '../core/execute';
 import type { Person } from '../core/handoff';
+import { KEEP_DAYS } from '../core/privacy';
 import { isAccountId, jiraPerson, parseLinks, statusCategory } from '../core/jiraParse';
 import type { RawNode } from '../core/normalise';
 import * as conf from '../confluence/rest';
@@ -167,7 +168,7 @@ export async function startScan(viewer: string, cloudId: string | undefined, cho
       people: { status: 'pending' },
     },
   };
-  await putBlob(scanKey(viewer), scan);
+  await putBlob(scanKey(viewer), scan, KEEP_DAYS.cache);
   console.log(
     JSON.stringify({
       event: 'radar.scan.start',
@@ -218,17 +219,14 @@ export async function runRadarStep(viewer: string, digest: boolean, budgetMs = B
     let radar: Radar | undefined;
     if (step === 'people' && state.status === 'done') {
       radar = buildRadar(s.input, new Date());
-      await putBlob(radarKey(viewer, s.input.project.id), radar);
-      await kvs.set(latestKey(viewer), {
-        projectId: s.input.project.id,
-        spaceId: s.input.space?.id ?? null,
-      });
+      await putBlob(radarKey(viewer, s.input.project.id), radar, KEEP_DAYS.radar);
+      await kvs.set(latestKey(viewer), { projectId: s.input.project.id, spaceId: s.input.space?.id ?? null }, { ttl: { value: KEEP_DAYS.radar, unit: 'DAYS' } });
       s.finishedAt = new Date().toISOString();
       logDone(s, radar, digest);
     } else if (step === 'people') {
       s.finishedAt = new Date().toISOString();
     }
-    await putBlob(scanKey(viewer), s);
+    await putBlob(scanKey(viewer), s, KEEP_DAYS.cache);
     return { scan: scanView(s), ...(radar ? { radar } : {}) };
   } finally {
     await releaseLock(`radar-lock:${viewer}`);
@@ -562,7 +560,7 @@ export async function planShadow(viewer: string, args: { projectId?: unknown; fl
         status: (existing.fields.status as { name?: string } | undefined)?.name ?? 'Open',
         done: false,
       };
-      await putBlob(radarKey(viewer, radar.project.id), radar);
+      await putBlob(radarKey(viewer, radar.project.id), radar, KEEP_DAYS.radar);
       console.log(
         JSON.stringify({
           event: 'radar.shadow',
@@ -603,10 +601,9 @@ export async function planShadow(viewer: string, args: { projectId?: unknown; fl
       {
         key: SHADOW_PROPERTY,
         value: {
+          // No account ids: anyone who can see the work item can read this, and people are in its description.
           target: flag.id,
           ref,
-          holder: flag.holder.accountId,
-          by: viewer,
           at: new Date().toISOString(),
         },
       },
@@ -658,7 +655,7 @@ export async function planShadow(viewer: string, args: { projectId?: unknown; fl
       status: 'To Do',
       done: false,
     };
-    await putBlob(radarKey(viewer, radar.project.id), radar);
+    await putBlob(radarKey(viewer, radar.project.id), radar, KEEP_DAYS.radar);
     return {
       key: r.data.key,
       ...(flag.shadow.url ? { url: flag.shadow.url } : {}),
@@ -687,5 +684,5 @@ interface ShadowAudit {
 
 async function appendAudit(viewer: string, entry: ShadowAudit): Promise<void> {
   const list = (await getBlob<ShadowAudit[]>(auditKey(viewer)).catch(() => undefined)) ?? [];
-  await putBlob(auditKey(viewer), [...list, entry].slice(-500));
+  await putBlob(auditKey(viewer), [...list, entry].slice(-500), KEEP_DAYS.run);
 }

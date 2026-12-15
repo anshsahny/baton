@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachLinkAssignees, childrenJql, commenters, isAccountId, keysJql, openWorkJql, parseLinks, parsePeer, parseWork } from '../src/core/jiraParse';
+import { attachLinkAssignees, childrenJql, commenters, isAccountId, jiraPerson, keysJql, openWorkJql, parseLinks, parsePeer, parseWork } from '../src/core/jiraParse';
 
 const status = (name: string, key: string) => ({ name, statusCategory: { key } });
 const blocks = { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
@@ -86,4 +86,9 @@ describe('JQL', () => {
     expect(isAccountId('x" OR assignee is EMPTY')).toBe(false);
     expect(openWorkJql('acc-1')).toBe('assignee = "acc-1" AND statusCategory != Done ORDER BY duedate ASC, priority DESC');
   });
+});
+
+it('marks app accounts, and only those', () => {
+  expect(jiraPerson({ accountId: 'a', displayName: 'Deploy Bot', accountType: 'app' })).toEqual({ accountId: 'a', name: 'Deploy Bot', app: true });
+  expect(jiraPerson({ accountId: 'b', displayName: 'Ada Stone', accountType: 'atlassian' })).toEqual({ accountId: 'b', name: 'Ada Stone' });
 });

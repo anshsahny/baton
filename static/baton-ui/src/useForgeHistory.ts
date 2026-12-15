@@ -11,6 +11,7 @@ interface MinimalHistory {
 export function useForgeHistory() {
   const [history, setHistory] = useState<MinimalHistory | null>(null);
   const [pathname, setPathname] = useState<string>('/');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -22,12 +23,12 @@ export function useForgeHistory() {
       setPathname(hist.location.pathname || '/');
       // history v4 passes a location, v5 passes { location }.
       unlisten = hist.listen((u) => setPathname(('location' in u ? u.location.pathname : u.pathname) || '/'));
-    });
+    }).catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
       unlisten?.();
     };
   }, []);
 
-  return { pathname, push: (path: string) => history?.push(path), ready: history !== null };
+  return { pathname, push: (path: string) => history?.push(path), ready: history !== null, error };
 }

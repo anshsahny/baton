@@ -38,7 +38,7 @@ const LEVEL: Record<RadarFlag['level'], { text: string; appearance: 'removed' | 
 const ONLY = token('color.chart.danger.bold');
 const MOSTLY = token('color.chart.warning.bold');
 
-export function RadarView() {
+export function RadarView({ openSetup }: { openSetup: () => void }) {
   const { home, loadError, radar, scan, scanning, scanError, load, start } = useRadar();
   const [projectId, setProjectId] = useState<string | null>(null);
   const [spaceId, setSpaceId] = useState<string | null>(null);
@@ -72,7 +72,7 @@ export function RadarView() {
 
   if (loadError) {
     return (
-      <SectionMessage appearance="error" title="Baton couldn’t open the radar">
+      <SectionMessage appearance="error" title="Baton couldn’t open the radar" actions={<SectionMessageAction onClick={() => void load(projectId ?? undefined)}>Try again</SectionMessageAction>}>
         <Text>{loadError}</Text>
       </SectionMessage>
     );
@@ -142,7 +142,7 @@ export function RadarView() {
             <Text>{shadowError}</Text>
           </SectionMessage>
         )}
-        {shown ? <Results radar={shown} onPlan={planShadow} /> : !scanning && !scan?.done && <NotScanned />}
+        {shown ? <Results radar={shown} onPlan={planShadow} /> : !home.places.projects.length ? <NoProjects openSetup={openSetup} /> : !scanning && !scan?.done && <NotScanned />}
       </Stack>
     </Box>
   );
@@ -301,6 +301,14 @@ function List({ as = 'ul', gap, children }: { as?: 'ul' | 'ol'; gap: Parameters<
     >
       {children}
     </Tag>
+  );
+}
+
+function NoProjects({ openSetup }: { openSetup: () => void }) {
+  return (
+    <SectionMessage appearance="information" title="No Jira projects to scan" actions={<SectionMessageAction onClick={openSetup}>Open Setup</SectionMessageAction>}>
+      <Text>You can’t see any Jira projects on this site. Ask a Jira admin for access, or create the demo workspace in Setup and scan that.</Text>
+    </SectionMessage>
   );
 }
 

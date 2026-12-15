@@ -162,6 +162,12 @@ function Body({ preview: p, projectId, spaceId, setProjectId, setSpaceId }: Body
         </Text>
       </Stack>
 
+      {p.notCovered && (
+        <SectionMessage appearance="warning" title="Some open work isn’t included">
+          <Text>{p.notCovered} The handover says so too.</Text>
+        </SectionMessage>
+      )}
+
       {changes.length > 0 && (
         <Stack space="space.100">
           <Heading size="xsmall" as="h2">
