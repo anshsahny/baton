@@ -25,7 +25,7 @@ const SUBJECT_TYPE: Readonly<Record<QuerySubject, string>> = {
 };
 
 export interface FixedArg {
-  /** GraphQL type of the variable, e.g. `[AtlassianUserWorkItemRole!]`. */
+  /** GraphQL type of the variable, e.g. `String!`. */
   type: string;
   value: unknown;
 }
@@ -44,11 +44,12 @@ export interface CuratedQuery {
   nodeTypes: readonly string[];
   /** How the subject relates to the returned nodes. */
   relationship: Relationship;
+  /** The field returns more than this relationship: keep only what the subject created. */
+  createdBySubject?: true;
 }
 
 const WORK_ITEM = ['JiraWorkItem'] as const;
 const CONTENT = ['ConfluencePage', 'ConfluenceBlogPost', 'JiraWorkItem'] as const;
-const roles = (type: string, ...values: string[]): FixedArg => ({ type: `[${type}!]`, value: values });
 const since = (days: number): FixedArg => ({ type: 'String!', value: `P${days}D` });
 
 /** Queries about one person: the raw material of a handoff pack. */
@@ -59,35 +60,18 @@ export const PERSON_QUERIES: readonly CuratedQuery[] = [
   // intermittently server-side (OperationNotSupported "In evaluation not implemented yet"; see
   // docs/FINDINGS.md, Phase 1). atlassianUserWorkQuery returns those work items, goals and projects
   // anyway, and goals/projects carry an `owner` field.
+  // No `roles` here either: with it, this field failed every time from Dec 19 (FINDINGS, Phase 9). Without it, the
+  // answer also holds what they watch or are mentioned in, so `createdBySubject` keeps only what they created.
   {
     id: 'userCreatedContent',
     field: 'atlassianUserContent',
     label: 'Created pages and posts',
     subject: 'user',
     subjectArg: 'userId',
-    args: { roles: roles('AtlassianUserContentRole', 'CREATED'), since: since(3650) },
+    args: { since: since(3650) },
     nodeTypes: CONTENT,
     relationship: 'creator',
-  },
-  {
-    id: 'userWatchedContent',
-    field: 'atlassianUserContent',
-    label: 'Watched content (365 days)',
-    subject: 'user',
-    subjectArg: 'userId',
-    args: { roles: roles('AtlassianUserContentRole', 'WATCHES'), since: since(365) },
-    nodeTypes: CONTENT,
-    relationship: 'watcher',
-  },
-  {
-    id: 'userMentionedContent',
-    field: 'atlassianUserContent',
-    label: 'Mentioned in (90 days)',
-    subject: 'user',
-    subjectArg: 'userId',
-    args: { roles: roles('AtlassianUserContentRole', 'MENTIONED'), since: since(90) },
-    nodeTypes: CONTENT,
-    relationship: 'mentioned',
+    createdBySubject: true,
   },
   { id: 'userTeams', field: 'atlassianUserInTeams', label: 'Teams', subject: 'user', subjectArg: 'userId', nodeTypes: ['AtlassianTeam'], relationship: 'member' },
   {

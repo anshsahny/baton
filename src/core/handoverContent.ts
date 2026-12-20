@@ -12,9 +12,9 @@ function context(exec: Execution): string {
 }
 
 /** "Sam's comment, Dec 4" / the page title, linked to the source. */
-function sourceLine(d: Decision, subject: Person, sameItem: boolean): Array<Node | null> {
-  const label = d.sourceKind === 'comment' ? `${firstName(subject.name)}'s comment${sameItem ? '' : ` on ${d.key ?? d.sourceTitle}`}` : d.sourceTitle;
-  return [em('From '), link(label, d.url, [{ type: 'em' }]), d.createdAt ? em(`, ${formatDate(d.createdAt)}`) : null];
+function sourceLine(d: Decision, exec: Execution, sameItem: boolean): Array<Node | null> {
+  const label = d.sourceKind === 'comment' ? `${firstName(exec.subject.name)}'s comment${sameItem ? '' : ` on ${d.key ?? d.sourceTitle}`}` : d.sourceTitle;
+  return [em('From '), link(label, d.url, [{ type: 'em' }]), d.createdAt ? em(`, ${formatDate(d.createdAt, exec.timeZone)}`) : null];
 }
 
 /** The comment the new owner gets on a work item. */
@@ -37,7 +37,7 @@ export function commentAdf(exec: Execution, task: ItemTask): Node {
     content.push(para(strong(`What ${first} decided`)));
     for (const d of decisions) {
       content.push(quote(d.quote));
-      content.push(para(...sourceLine(d, subject, d.key === task.key)));
+      content.push(para(...sourceLine(d, exec, d.key === task.key)));
     }
   }
 
@@ -126,7 +126,7 @@ export function trackerAdf(exec: Execution, final = false): Node {
     content.push(heading(3, `Decisions ${first} recorded`));
     for (const d of exec.decisions.slice(0, 10)) {
       content.push(quote(d.quote));
-      content.push(para(...sourceLine(d, subject, false)));
+      content.push(para(...sourceLine(d, exec, false)));
     }
   } else if (exec.decisions.length) {
     content.push(para(em(`${exec.decisions.length} decision${exec.decisions.length === 1 ? '' : 's'} ${first} recorded ${exec.decisions.length === 1 ? 'is' : 'are'} on the handover page, each with ${first}'s own words.`)));
@@ -136,7 +136,7 @@ export function trackerAdf(exec: Execution, final = false): Node {
     const c = executionCounts(exec);
     const parts = [`${c.reassigned} reassigned`, `${c.commented} new owner${c.commented === 1 ? '' : 's'} told in a comment`];
     if (c.failed) parts.push(`${c.failed} not done yet`);
-    content.push(para(em(`Handed over on ${formatDate(exec.finishedAt ?? exec.updatedAt)}: ${parts.join(', ')}.`)));
+    content.push(para(em(`Handed over on ${formatDate(exec.finishedAt ?? exec.updatedAt, exec.timeZone)}: ${parts.join(', ')}.`)));
   }
   content.push(para(em(`Created with Baton. ${markerText(exec.ref)}`)));
   return doc(content);
@@ -155,7 +155,7 @@ export function pageStorage(exec: Execution): string {
   const first = firstName(subject.name);
   const reviewer = exec.by.accountId === subject.accountId ? first : exec.by.name;
   const out: string[] = [];
-  out.push(`<p><strong>${esc(subject.name)}</strong> is ${esc(context(exec))}. ${esc(reviewer)} reviewed this handoff in Baton on ${esc(formatDate(exec.startedAt))}.</p>`);
+  out.push(`<p><strong>${esc(subject.name)}</strong> is ${esc(context(exec))}. ${esc(reviewer)} reviewed this handoff in Baton on ${esc(formatDate(exec.startedAt, exec.timeZone))}.</p>`);
   if (exec.tracker.key) out.push(`<p>Tracked in ${a(exec.tracker.key, exec.tracker.url)}.</p>`);
   if (exec.notCovered) out.push(`<p><strong>Not everything is here:</strong> ${esc(exec.notCovered)}</p>`);
 
@@ -195,7 +195,7 @@ export function pageStorage(exec: Execution): string {
       out.push(`<p><strong>${esc(d.decision)}</strong></p>`);
       out.push(`<blockquote><p>${esc(d.quote)}</p></blockquote>`);
       const label = d.sourceKind === 'comment' ? `${first}'s comment on ${d.key ?? d.sourceTitle}` : d.sourceTitle;
-      out.push(`<p><em>From ${a(label, d.url)}${d.createdAt ? `, ${esc(formatDate(d.createdAt))}` : ''}</em></p>`);
+      out.push(`<p><em>From ${a(label, d.url)}${d.createdAt ? `, ${esc(formatDate(d.createdAt, exec.timeZone))}` : ''}</em></p>`);
     }
   }
 

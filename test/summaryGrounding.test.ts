@@ -68,3 +68,32 @@ describe('verifySummary', () => {
     expect(verifySummary({ overview: [{ text: 'ADR-001 records the retry policy.', refs: ['I1'] }] }, withAdr).overview).toHaveLength(1);
   });
 });
+
+describe('when the model sees only part of the work', () => {
+  const item = pack.sections.openWork[0];
+  const busy = {
+    ...pack,
+    sections: { ...pack.sections, openWork: Array.from({ length: 100 }, (_, i) => ({ ...item, id: `w${i}`, key: `PHX-${i + 1}` })) },
+    limits: { openWork: 'Sam has about 2450 open work items. Baton read 100 of them, the earliest due dates first; the rest aren\'t included.' },
+  };
+  const line = (text: string) => ({ overview: [{ text, refs: ['I1'] }], risks: [] });
+
+  it('says what is missing, with the totals', () => {
+    const cut = summaryInput(busy, []);
+    const said = (cut.data as { notEverything: string[] }).notEverything;
+    expect(said[0]).toMatch(/^Only 60 of the \d+ items in this pack are listed, and 100 of those \d+ are open work items\.$/);
+    expect(said[1]).toContain('about 2450 open work items');
+  });
+
+  it('drops a line that counts the list instead (seen on the site: "60 open items")', () => {
+    const cut = summaryInput(busy, []);
+    expect(verifySummary(line('Sam has 60 open items across seven teams.'), cut)).toMatchObject({ overview: [], dropped: ['wrong-total'] });
+    expect(verifySummary(line('Sam has about 2,450 open work items, and 100 open items are in this pack.'), cut).overview).toHaveLength(1);
+    expect(verifySummary(line('Retries are in progress and due on Friday.'), cut).overview).toHaveLength(1);
+  });
+
+  it('leaves complete packs alone', () => {
+    expect(input.data).not.toHaveProperty('notEverything');
+    expect(verifySummary(line('Sam has 3 open items this week.'), input).overview).toHaveLength(1);
+  });
+});

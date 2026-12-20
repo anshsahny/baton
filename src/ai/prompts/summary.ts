@@ -34,6 +34,7 @@ export function summarySystemPrompt(person: string): string {
     '',
     'Use only the data you are given. Every line must list, in refs, the refs (I1, R2, D3) of the items, risks or decisions it is about.',
     'Never mention a work item, page, person, date or number that is not in the data. Do not put refs in the text.',
+    'If the data has notEverything, you are seeing only part of their work. Never count the items yourself or say "all" or "every": for totals, use only the numbers in notEverything.',
     '',
     'overview: 3 to 5 lines, most important first. Cover what is in progress, what is due before or soon after their last day, who is suggested to pick up the main pieces (only successors named in the data), and the decisions worth keeping.',
     'risks: up to 3 lines on the risks that need action before they leave, and the action.',

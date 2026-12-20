@@ -239,6 +239,8 @@ it('tells the agent when an answer is not everything, and why', () => {
   const base = pack();
   const answer = (over: Partial<Pack>) => personContextAnswer({ ...base, ...over }, LIVE, { baton: BATON }, NOW).markdown;
   expect(answer({})).not.toMatch(/incomplete|aren't included/);
+  const same = 'Teamwork Graph has more than Baton reads at once.';
+  expect(String(answer({ limits: { inFlightCode: same, commitments: same } })).split(same)).toHaveLength(2);
   expect(answer({ limits: { openWork: "Sam has about 212 open work items. Baton read 100 of them; the rest aren't included." } })).toContain('about 212 open work items');
   expect(answer({ gaps: { commitments: ['Teams'] } })).toContain('May be incomplete: Commitments (Teams)');
   expect(answer({ gaps: { commitments: ['Teams'] }, busy: true })).toContain('because Atlassian was busy (ask again in a minute)');

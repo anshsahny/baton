@@ -13,6 +13,7 @@ import { accountIdOf, type CandidateProfile, type GatheredContext, type GatherSt
 import { attachLinkAssignees, childrenJql, COMMENT_FIELDS, isAccountId, isIssueKey, issueComments, keysJql, openWorkJql, parsePeer, parseWork, PEER_FIELDS, updatedByJql, WORK_FIELDS } from '../core/jiraParse';
 import { normaliseAll, normaliseNode, type RawNode } from '../core/normalise';
 import { mapLimit } from '../core/concurrency';
+import { isHandoverTitle } from '../core/execute';
 import { candidatePool, classifyItems } from '../core/pack';
 import { adfToText, clip, MIN_QUOTE_CHARS, storageToText } from '../core/text';
 import { runCuratedQuery } from '../graph/client';
@@ -22,7 +23,7 @@ import { approximateCount, bulkUsers, getComments, searchIssues } from '../jira/
 
 // Up to 8 pages (200 slots): deleted items keep occupying slots (Phase 2), and on the demo site the
 // broad work query filled 4 pages with 53 deleted items out of 100 (Phase 3).
-/** Person queries that feed a pack. Watched, mentioned and recently viewed don't show ownership. */
+/** Person queries that feed a pack. Recently viewed doesn't show ownership. */
 const PACK_QUERY_IDS = new Set(['userAssignedWorkItems', 'userCreatedContent', 'userTeams', 'userPullRequests', 'userCreatedLoomVideos', 'userCalendarEvents', 'userLoomMeetings', 'userWorkQuery']);
 /** Open work items in one pack, earliest due first. More than this is said in the pack (`limits`). */
 const MAX_OPEN_WORK = 100;
@@ -69,7 +70,8 @@ async function gatherGraph(ctx: GatheredContext): Promise<StepOutcome> {
   const queries = PERSON_QUERIES.filter((q) => PACK_QUERY_IDS.has(q.id));
   const subject = userAri(ctx.subject.accountId);
   const runs = await Promise.all(queries.map((q) => runCuratedQuery<RawNode>(q, subject, { maxPages: 8, timeBudgetMs: 15000 })));
-  ctx.items = normaliseAll(runs.map((r, i) => ({ queryId: queries[i].id, relationship: queries[i].relationship, nodes: r.nodes }))).items;
+  const found = normaliseAll(runs.map((r, i) => ({ queryId: queries[i].id, relationship: queries[i].relationship, nodes: r.nodes }))).items;
+  ctx.items = found.filter((i) => !(i.type === 'page' && isHandoverTitle(i.title)));
   const stats: SourceStat[] = runs.map((r, i) => ({
     id: queries[i].id,
     label: queries[i].label,

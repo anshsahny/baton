@@ -90,6 +90,8 @@ export interface Execution {
   startedAt: string;
   updatedAt: string;
   finishedAt?: string;
+  /** The reviewer's, from Jira, for the dates Baton writes. */
+  timeZone?: string;
   /** Site origin (https://x.atlassian.net), learned from Jira's responses. */
   siteUrl?: string;
   tracker: TrackerTask;
@@ -154,19 +156,28 @@ export function formatDay(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** "Dec 13, 2026" for a timestamp. */
-export function formatDate(iso: string): string {
+/** "Dec 13, 2026" for a timestamp, as a date in `timeZone` (UTC if it's missing or not one we know). */
+export function formatDate(iso: string, timeZone = 'UTC'): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  if (Number.isNaN(d.getTime())) return iso;
+  const day = (tz: string) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: tz });
+  try {
+    return day(timeZone);
+  } catch {
+    return day('UTC');
+  }
 }
 
 export function trackerSummary(subject: Person, reason: HandoffReason): string {
   return `Handoff: ${subject.name} (${reasonLabel(reason).toLowerCase()})`.slice(0, 250);
 }
 
-export function pageTitle(subject: Person, now: Date): string {
-  return `Handover: ${subject.name}, ${formatDate(now.toISOString())}`;
+export function pageTitle(subject: Person, now: Date, timeZone?: string): string {
+  return `Handover: ${subject.name}, ${formatDate(now.toISOString(), timeZone)}`;
 }
+
+/** A handover page Baton made: a record of a handoff, not something its author knows alone. */
+export const isHandoverTitle = (title: string) => /^Handover: .+, [A-Z][a-z]{2} \d{1,2}, \d{4}\b/.test(title);
 
 /** Included items, in pack order, with what will happen to each (before the current assignees are known). */
 export function planItems(pack: Pack, review?: Review): ItemTask[] {
@@ -240,6 +251,7 @@ export function newExecution(args: {
   reason: HandoffReason;
   lastDay?: string;
   now: Date;
+  timeZone?: string;
   project: TrackerTask['project'];
   space: PageTask['space'] | null;
   /** Why there's no page (Confluence not connected, or not chosen). */
@@ -258,10 +270,11 @@ export function newExecution(args: {
     ...(args.lastDay ? { lastDay: args.lastDay } : {}),
     startedAt: at,
     updatedAt: at,
+    ...(args.timeZone ? { timeZone: args.timeZone } : {}),
     tracker: { status: 'pending', attempts: 0, project: args.project, summary: trackerSummary(args.subject, args.reason) },
     page: args.space
-      ? { status: 'pending', attempts: 0, title: pageTitle(args.subject, args.now), space: args.space }
-      : { status: 'skipped', attempts: 0, title: pageTitle(args.subject, args.now), note: args.noPageNote ?? 'No handover page: the work item holds the handover.' },
+      ? { status: 'pending', attempts: 0, title: pageTitle(args.subject, args.now, args.timeZone), space: args.space }
+      : { status: 'skipped', attempts: 0, title: pageTitle(args.subject, args.now, args.timeZone), note: args.noPageNote ?? 'No handover page: the work item holds the handover.' },
     items: args.items,
     finish: { status: 'pending', attempts: 0 },
     ...args.content,

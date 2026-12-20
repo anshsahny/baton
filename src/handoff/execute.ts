@@ -145,7 +145,7 @@ export async function previewHandOver(viewer: string, id: string): Promise<HandO
   const by: Person = { accountId: viewer, name: me.ok ? me.data.displayName : 'You' };
   const subject = { accountId: prep.rec.subjectId, name: prep.rec.subjectName };
   const sample = prep.items.find((t) => t.action === 'reassign' || t.action === 'already');
-  const draft = newExecution({ handoffId: id, by, subject, reason: prep.rec.reason, ...(prep.rec.lastDay ? { lastDay: prep.rec.lastDay } : {}), now: new Date(), project: projectList[0] ?? { id: '', key: '', name: '' }, space: null, items: prep.items, content: prep.content });
+  const draft = newExecution({ handoffId: id, by, subject, reason: prep.rec.reason, ...(prep.rec.lastDay ? { lastDay: prep.rec.lastDay } : {}), now: new Date(), ...(me.ok && me.data.timeZone ? { timeZone: me.data.timeZone } : {}), project: projectList[0] ?? { id: '', key: '', name: '' }, space: null, items: prep.items, content: prep.content });
   const count = (a: ItemTask['action']) => prep.items.filter((t) => t.action === a).length;
   const blockers: string[] = [];
   if (!projectList.length) blockers.push("You can't create work items in any Jira project, so Baton has nowhere to track this handoff.");
@@ -218,6 +218,7 @@ export async function startHandOver(viewer: string, id: string, choice: { projec
       reason: prep.rec.reason,
       ...(prep.rec.lastDay ? { lastDay: prep.rec.lastDay } : {}),
       now,
+      ...(me.ok && me.data.timeZone ? { timeZone: me.data.timeZone } : {}),
       project: { id: String(project.id), key: project.key, name: project.name },
       space,
       ...(noPageNote ? { noPageNote } : {}),

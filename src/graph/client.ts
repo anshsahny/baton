@@ -3,6 +3,7 @@
 
 import api from '@forge/api';
 import type { GraphError, RawGraphResponse } from '../core/graphResponse';
+import { createdBy, type RawNode } from '../core/normalise';
 import { paginate, type PaginateResult } from '../core/paginate';
 import { buildQueryText, operationName, queryVariables, type CuratedQuery } from './queries';
 
@@ -42,12 +43,14 @@ export async function runCuratedQuery<TNode = unknown>(q: CuratedQuery, subjectI
     timeBudgetMs: opts.timeBudgetMs,
     onRetry: ({ attempt, delayMs, requestId, reason }) => console.warn(JSON.stringify({ event: 'twg.retry', op, reason, attempt, delayMs, requestId })),
   });
+  const nodes = q.createdBySubject ? (createdBy(result.nodes as RawNode[], subjectId) as TNode[]) : result.nodes;
   console.log(
     JSON.stringify({
       event: 'twg.query',
       op,
       ok: result.ok,
-      nodes: result.nodes.length,
+      nodes: nodes.length,
+      ...(q.createdBySubject ? { notTheirs: result.nodes.length - nodes.length } : {}),
       pages: result.pages,
       hasMore: result.hasMore,
       unavailable: result.unavailable,
@@ -62,7 +65,7 @@ export async function runCuratedQuery<TNode = unknown>(q: CuratedQuery, subjectI
       },
     }),
   );
-  return { ...result, queryId: q.id, operationName: op };
+  return { ...result, nodes, queryId: q.id, operationName: op };
 }
 
 /** Distinct error shapes with counts; edge indexes are collapsed so one shape covers every edge. */

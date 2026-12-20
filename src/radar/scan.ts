@@ -30,7 +30,7 @@ import {
   type ShadowTask,
 } from '../core/busfactor';
 import { mapLimit } from '../core/concurrency';
-import { originOf, pickTrackerType } from '../core/execute';
+import { isHandoverTitle, originOf, pickTrackerType } from '../core/execute';
 import type { Person } from '../core/handoff';
 import { KEEP_DAYS } from '../core/privacy';
 import { isAccountId, jiraPerson, parseLinks, statusCategory } from '../core/jiraParse';
@@ -405,9 +405,9 @@ async function stepPages(s: RadarScan, budgetMs = BUDGET_MS): Promise<StepState>
     }
     // The space's home page is its front door, made for whoever created the space: not knowledge to lose.
     const homeId = sp.ok && sp.data.homepageId ? String(sp.data.homepageId) : null;
-    const all = r.data.results.filter((p) => String(p.id) !== homeId);
+    const all = r.data.results.filter((p) => String(p.id) !== homeId && !isHandoverTitle(p.title));
     const list = all.slice(0, MAX_PAGES);
-    if (all.length > MAX_PAGES) s.input.gaps.push(`Checked the ${MAX_PAGES} most recently edited pages in ${space.key}.`);
+    if (all.length > MAX_PAGES || r.data.results.length >= MAX_PAGES + 2) s.input.gaps.push(`Checked the ${MAX_PAGES} most recently edited pages in ${space.key}.`);
     const site = s.input.siteUrl ?? originOf(r.data._links?.base);
     s.input.pages = list.map((p): RadarPage => ({
       id: String(p.id),

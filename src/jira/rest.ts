@@ -10,6 +10,8 @@ export interface JiraUser {
   accountType: string;
   displayName: string;
   active: boolean;
+  /** Only for the person themselves, or if their profile shows it. */
+  timeZone?: string;
   /** Only when the person's profile shows it to the caller. */
   emailAddress?: string;
 }
@@ -68,11 +70,12 @@ export const approximateCount = (jql: string) => call<{ count: number }>(route`/
 export const getComments = (key: string, maxResults = 100) =>
   call<{ comments: unknown[]; total: number }>(route`/rest/api/3/issue/${key}/comment?maxResults=${maxResults}&orderBy=${'-created'}`);
 
-/** Scope: read:jira-user. Up to 50 users by account id. */
-export function bulkUsers(accountIds: readonly string[]) {
+/** Scope: read:jira-user. Up to 50 users by account id. Accounts Jira can't show (it answers null for them) are left out. */
+export async function bulkUsers(accountIds: readonly string[]): Promise<RestResult<{ values: JiraUser[] }>> {
   const params = new URLSearchParams({ maxResults: String(Math.min(50, accountIds.length)) });
   for (const id of accountIds.slice(0, 50)) params.append('accountId', id);
-  return call<{ values: JiraUser[] }>(route`/rest/api/3/user/bulk?${params}`);
+  const r = await call<{ values: Array<JiraUser | null> }>(route`/rest/api/3/user/bulk?${params}`);
+  return r.ok ? { ...r, data: { values: r.data.values.filter((u): u is JiraUser => Boolean(u)) } } : r;
 }
 
 /**
@@ -85,9 +88,9 @@ export async function currentNames(accountIds: readonly string[]): Promise<Map<s
     const params = new URLSearchParams({ maxResults: '50' });
     for (const id of accountIds.slice(i, i + 50)) params.append('accountId', id);
     const res = await sendWithRetry(() => api.asApp().requestJira(route`/rest/api/3/user/bulk?${params}`, { headers: { Accept: 'application/json' } }));
-    const r = restResult<{ values: JiraUser[] }>(res.status, await res.text());
+    const r = restResult<{ values: Array<JiraUser | null> }>(res.status, await res.text());
     if (!r.ok) throw new Error(`Couldn't read current names (${r.status}): ${r.error}`);
-    for (const u of r.data.values) if (u.displayName) out.set(u.accountId, u.displayName);
+    for (const u of r.data.values) if (u?.displayName) out.set(u.accountId, u.displayName);
   }
   return out;
 }

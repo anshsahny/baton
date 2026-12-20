@@ -47,7 +47,11 @@ describe('curated queries', () => {
 
   it('builds variables from the subject and fixed args', () => {
     const q = ALL_QUERIES.find((x) => x.id === 'userCreatedContent')!;
-    expect(queryVariables(q, userAri('abc'))).toEqual({ userId: 'ari:cloud:identity::user/abc', roles: ['CREATED'], since: 'P3650D' });
+    expect(queryVariables(q, userAri('abc'))).toEqual({ userId: 'ari:cloud:identity::user/abc', since: 'P3650D' });
+  });
+
+  it('never filters by role: the graph fails those queries (FINDINGS, Phases 1 and 9)', () => {
+    for (const q of ALL_QUERIES) expect(Object.keys(q.args ?? {}), q.id).not.toContain('roles');
   });
 
   it('uses day durations for since (P1Y is rejected by the API)', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseAll, normaliseNode, type RawNode } from '../src/core/normalise';
+import { createdBy, normaliseAll, normaliseNode, type RawNode } from '../src/core/normalise';
 import { confluenceAccess, restResult } from '../src/core/rest';
 import { fixture, twgFixture } from './helpers';
 
@@ -77,6 +77,23 @@ describe('normaliseNode', () => {
     expect(normaliseNode({ __typename: 'LoomVideo' }, 'q', 'viewer')).toBeNull();
     expect(normaliseNode({ __typename: 'JiraWorkItem' }, 'q', 'viewer')).toBeNull();
     expect(normaliseNode({}, 'q', 'viewer')).toBeNull();
+  });
+});
+
+describe('createdBy', () => {
+  it("keeps the subject's own pages and work items, not the ones they watch or are mentioned in", () => {
+    const me = { id: 'u1', name: 'Sam' };
+    const other = { id: 'u2', name: 'Ada' };
+    const nodes = [
+      { __typename: 'ConfluencePage', pg_id: 'p1', pg_title: 'Mine', pg_author: me, pg_owner: other },
+      { __typename: 'ConfluencePage', pg_id: 'p2', pg_title: 'Watched', pg_author: other, pg_owner: me },
+      { __typename: 'ConfluencePage', pg_id: 'p3', pg_title: 'No author', pg_author: null },
+      { __typename: 'ConfluenceBlogPost', bp_id: 'b1', bp_title: 'My post', bp_author: me },
+      { __typename: 'JiraWorkItem', wi_id: 'w1', wi_summary: 'Reported', wi_reporter: me, wi_assignee: other },
+      { __typename: 'JiraWorkItem', wi_id: 'w2', wi_summary: 'Mentioned', wi_reporter: other, wi_assignee: me },
+      { __typename: 'ConfluenceWhiteboard' },
+    ];
+    expect(createdBy(nodes, 'u1').map((n) => Object.values(n)[1])).toEqual(['p1', 'b1', 'w1']);
   });
 });
 

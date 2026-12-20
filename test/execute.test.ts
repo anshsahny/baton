@@ -12,7 +12,9 @@ import {
   originOf,
   pickTrackerType,
   planItems,
+  isHandoverTitle,
   isTrackerOf,
+  pageTitle,
   refOf,
   retryFailed,
   type Execution,
@@ -262,4 +264,28 @@ describe('links people open', () => {
     expect(adfSignature(stale)).not.toBe(adfSignature(fresh));
     expect(adfSignature(stored)).toBe(adfSignature(fresh));
   });
+});
+
+describe('dates on the handover', () => {
+  // 7:19 PM on Dec 19 in New York: seen on the site as "Dec 20".
+  const evening = new Date('2026-12-20T00:19:45Z');
+  const run = (timeZone?: string) => newExecution({ handoffId: 'h', by: ME, subject: ME, reason: 'leave', now: evening, ...(timeZone ? { timeZone } : {}), project: { id: '1', key: 'PHX', name: 'Phoenix' }, space: { id: '2', key: 'PHX', name: 'Phoenix' }, items: [], content: { decisions: [], risks: [], summary: [] } });
+
+  it("use the reviewer's time zone", () => {
+    const exec = run('America/New_York');
+    expect(exec.page.title).toBe(`Handover: ${ME.name}, Dec 19, 2026`);
+    expect(pageStorage(exec)).toContain('in Baton on Dec 19, 2026.');
+  });
+
+  it('fall back to UTC without one, or with one this runtime does not know', () => {
+    expect(run().page.title).toContain('Dec 20, 2026');
+    expect(run('Not/AZone').page.title).toContain('Dec 20, 2026');
+  });
+});
+
+it('recognises the handover pages Baton makes, and nothing else', () => {
+  const title = pageTitle(ME, NOW);
+  expect(isHandoverTitle(title)).toBe(true);
+  expect(isHandoverTitle(`${title} (2)`)).toBe(true);
+  for (const t of ['Handover: how we do it', 'Runbook: payout reconciliation failures', 'Payments handover, Dec 20, 2026']) expect(isHandoverTitle(t)).toBe(false);
 });

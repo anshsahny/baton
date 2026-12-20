@@ -77,6 +77,14 @@ export function normaliseNode(node: RawNode, queryId: string, relationship: Rela
   return item;
 }
 
+/** Nodes the subject created: the author of a page or post, the reporter of a work item. */
+export function createdBy<T extends RawNode>(nodes: readonly T[], subjectId: string): T[] {
+  return nodes.filter((node) => {
+    const item = normaliseNode(node, '', 'creator');
+    return (item?.author ?? item?.reporter)?.id === subjectId;
+  });
+}
+
 function mergeInto(target: ContextItem, extra: ContextItem): void {
   for (const r of extra.relationships) if (!target.relationships.includes(r)) target.relationships.push(r);
   for (const s of extra.sources) if (!target.sources.includes(s)) target.sources.push(s);

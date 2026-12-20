@@ -1,6 +1,7 @@
 // Grounding for the pack summary: the model sees only the structured pack, with short refs (I1, R1, D1),
 // and every line it writes must cite refs that exist. Lines that cite nothing, cite unknown refs, or name
-// a work item that isn't in the pack are dropped. Pure: no Forge imports.
+// a work item that isn't in the pack are dropped, and so are lines that state a wrong total of open items
+// when the model saw only part of the work. Pure: no Forge imports.
 
 import type { Decision, Pack, PackItem, SummaryLine, SummaryRef } from './handoff';
 import { SECTIONS } from './handoff';
@@ -15,7 +16,12 @@ export interface SummaryInput {
   /** Key-like tokens (PHX2-10, ADR-001) in the data: the only ones a line may name. */
   keys: Set<string>;
   data: Record<string, unknown>;
+  /** Set when the model sees only part of the work: the only totals of open items a line may state. */
+  openTotals?: Set<number>;
 }
+
+const numbersIn = (s: string) => (s.match(/\d[\d,]*/g) ?? []).map((n) => Number(n.replace(/,/g, '')));
+const OPEN_TOTAL = /\b(\d[\d,]*)\s+open\s+(?:work\s+)?items?\b/gi;
 
 const itemLabel = (i: PackItem) => i.key ?? i.title;
 
@@ -25,6 +31,7 @@ export function summaryInput(pack: Pack, decisions: readonly Decision[], reason?
   const itemRef = new Map<string, string>();
   const items: Array<Record<string, unknown>> = [];
   let teams = 0;
+  let inPack = 0;
   for (const s of SECTIONS) {
     for (const i of pack.sections[s.id]) {
       if (i.key) keys.add(i.key);
@@ -32,6 +39,7 @@ export function summaryInput(pack: Pack, decisions: readonly Decision[], reason?
         teams++;
         continue;
       }
+      inPack++;
       if (items.length >= MAX_SUMMARY_ITEMS) continue;
       const ref = `I${items.length + 1}`;
       refs.set(ref, { kind: 'item', id: i.id, label: itemLabel(i) });
@@ -59,6 +67,8 @@ export function summaryInput(pack: Pack, decisions: readonly Decision[], reason?
     refs.set(ref, { kind: 'decision', id: d.id, label: clip(d.decision, 80).text });
     return { ref, decision: d.decision, ...(d.rationale ? { why: d.rationale } : {}), source: d.key ?? d.sourceTitle };
   });
+  const openWork = pack.sections.openWork.length;
+  const notEverything = [...(inPack > items.length ? [`Only ${items.length} of the ${inPack} items in this pack are listed, and ${openWork} of those ${inPack} are open work items.`] : []), ...Object.values(pack.limits ?? {})];
   const data = {
     person: pack.subject.name,
     ...(reason ? { reason } : {}),
@@ -66,15 +76,17 @@ export function summaryInput(pack: Pack, decisions: readonly Decision[], reason?
     today: pack.builtAt.slice(0, 10),
     ...(teams ? { teams } : {}),
     ...(pack.solo ? { note: 'No possible successor was found: someone has to choose a teammate.' } : {}),
+    ...(notEverything.length ? { notEverything } : {}),
     items,
     risks,
     decisions: decided,
   };
   for (const k of JSON.stringify(data).match(ISSUE_KEY) ?? []) keys.add(k);
-  return { refs, keys, data };
+  const openTotals = notEverything.length ? new Set([openWork, ...numbersIn(pack.limits?.openWork ?? '')]) : undefined;
+  return { refs, keys, data, ...(openTotals ? { openTotals } : {}) };
 }
 
-export type LineDrop = 'malformed' | 'no-refs' | 'unknown-ref' | 'unknown-key';
+export type LineDrop = 'malformed' | 'no-refs' | 'unknown-ref' | 'unknown-key' | 'wrong-total';
 
 /** Refs the model put in the text anyway: "[I3]", "(R1, R2)", "I3:". */
 const INLINE_REFS = /\s*[[(]\s*(?:[IRD]\d+\s*,?\s*)+[\])]|\b[IRD]\d+:\s*/g;
@@ -104,6 +116,10 @@ function verifyLines(raw: unknown, input: SummaryInput, max: number, drops: Line
     }
     if ((textRaw.match(ISSUE_KEY) ?? []).some((k) => !input.keys.has(k))) {
       drops.push('unknown-key');
+      continue;
+    }
+    if (input.openTotals && [...textRaw.matchAll(OPEN_TOTAL)].some((m) => !input.openTotals!.has(numbersIn(m[1])[0]))) {
+      drops.push('wrong-total');
       continue;
     }
     if (out.length < max) out.push({ text: clip(textRaw, MAX_LINE_CHARS).text, refs: refs as SummaryRef[] });
