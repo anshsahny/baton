@@ -1,6 +1,6 @@
 # Test report
 
-Phase 9, hardening. Baton **10.0.0** (development), 2026-12-14.
+Phase 9, hardening. Checked on the demo site on 2026-12-19 with Baton **10.0.0** (development), then fixed in **10.2.0**.
 
 How each result was checked:
 - **Site:** seen on the demo site, with `forge logs` checked.
@@ -12,9 +12,9 @@ How each result was checked:
 
 | Check | Result |
 |---|---|
-| Every error state is helpful | Pass in the harness and tests. One real case pending on the site (below). |
-| Zero console errors | Pass in the harness. Pending on the site. |
-| Pack build under 60 s | Pass on the site before this phase (about 12 s). Re-check pending on 10.0.0. |
+| Every error state is helpful | Pass in the harness and tests. On the site: a failing graph query and a very large workload. |
+| Zero console errors | Pass in the harness. On the site, Ansh reported nothing beyond the [findings below](#site-check). |
+| Pack build under 60 s | Pass on the site: ready to review in 8 s, or 16 s for someone with about 2,450 open items. |
 | App review and security review, findings fixed | Pass |
 | Dev-only views removed | Pass |
 | Personal data: minimised, expires, reported | Pass. The first weekly run worked on the site; see [Personal data](#personal-data). |
@@ -31,24 +31,38 @@ How each result was checked:
 | Confluence not installed | Handoff: the Handoff work item holds the whole handover. Radar: "Jira only". | Test; harness (`radar-no-projects`) |
 | No permission | Only what the person can see is used. The confirmation says what blocks a handoff, and nothing is written. | Test |
 | Empty site | The list offers "Create demo data first". An empty pack says what was checked and links to Setup. The radar links to Setup. | Harness (`list-empty`, `empty-pack`, `radar-no-projects`) |
-| Very large workload | "Sam has about 212 open work items. Baton read 100 of them…" in the pack, the confirmation, the handover page, the Handoff work item and Rovo's answers. | Test; harness (`limits`). Site: pending, with Alana Grant (212 open items) |
+| Very large workload | "Sam has about 212 open work items. Baton read 100 of them…" in the pack, the confirmation, the handover page, the Handoff work item and Rovo's answers. | Test; harness (`limits`). Site: Rovo's answer for Alana Grant says about 2,453 open, 101 read |
 | A call fails | The message, and "Try again". Nothing already gathered is lost. | Harness (`list-error`, `load-error`, `radar-error`, `setup-error`) |
 | Building the pack dies | After 6 minutes it shows as failed, with "Try again". Before, it stayed on "Gathering" forever. | Test; harness (`stuck`) |
 | Baton can't start | "Baton couldn't start. Reload the page to try again." Before, the page stayed blank. | Harness (`boot-error`, `no-history`) |
 
 ## Performance
 
-From `forge logs` on the demo site, 9.x:
+From `forge logs` on the demo site, 10.0.0:
 
-| Step | Time |
-|---|---|
-| Gather | 7–9 s |
-| Pack ready to review | about 12 s after the start |
-| AI summary and decisions | 6–12 s more |
-| Hand over (demo data) | 12.9 s |
-| Radar scan | 4.4 s |
+| Step | Demo data (13 items) | Very large workload (100 items, 111 pages) |
+|---|---|---|
+| Pack ready to review, from the start | 8.0 s | 15.5 s |
+| AI summary and decisions, after that | 9.4 s | 7.5 s |
+| Hand over 11 items, with the work item and page | 11.2 s | not run |
+| Radar scan | 3.4 s | |
+| Rovo, live read (limit 15 s) | 6.4 s | 10.1 s on 10.2.0 |
 
 Every step over a second shows progress. The first screen no longer waits for a backend call.
+
+## Site check
+
+Ansh, 2026-12-19, on 10.0.0. He reported three things, and nothing else wrong. The logs showed four more.
+
+| Found | Cause | Fixed in 10.2.0 | Checked on the site |
+|---|---|---|---|
+| Three Teamwork Graph queries failed in Diagnostics | The `roles` filter on `atlassianUserContent` now always fails on Atlassian's side | "Created pages and posts" is asked for without it. The other two were used only by Diagnostics, so they're gone | Yes, in Rovo for Alana: 118 pages and posts. Diagnostics itself: pending |
+| His own pack had no pages or page decisions | The same query. The pack did say it may be incomplete | Same fix | The new query returned 14 of his pages. A new pack: pending |
+| 211 items for Alana, not 212 | Not a bug. 211 was 100 open items plus 111 pages, and the expected number was wrong. She has about 2,450 open items | | Yes |
+| 13 radar flags, not 10 | 12 are right: his handoff moved 11 items, which left three more epics mostly with one person and cleared one. The 13th was Baton's own handover page | Handover pages are left out of the radar and packs | Pending: expect 12 |
+| Possible successors weren't checked for Alana | Jira answers `null` for an account it can't show, and the step crashed | Those accounts are skipped | Yes, in Rovo |
+| The AI summary said Alana has "60 open items" | The model saw 60 items and counted them | It's told the totals, and a line with any other total is dropped | Pending: needs a new pack |
+| The handover page was dated Dec 20 on the evening of Dec 19 | Dates were in UTC | The reviewer's time zone, from Jira | Pending: needs a new handoff |
 
 ## Fresh install
 
@@ -83,7 +97,7 @@ Readiness: **ready**, once the fresh install passes. Findings from the `forge-ap
 | Info | resolver | App accounts could be suggested as successors in quick Rovo answers | `src/core/pack.ts` | Found in Phase 8 ("Automation for Jira"). | Fixed |
 | Info | dependencies | `npm audit`: 11 moderate in the backend; 5 high and 7 moderate in the UI | `package.json`, `static/baton-ui/package.json` | All come through `@forge/*` and `@atlaskit/*`. The high ones are from `prosemirror-view`, which isn't in the built UI (searched the output). | Not fixed: the only fix is a breaking downgrade. Check again before submitting |
 
-Clean: manifest wiring, resolver names (typed on both sides), no egress, `forge lint`, no hardcoded credentials, 334 unit tests.
+Clean: manifest wiring, resolver names (typed on both sides), no egress, `forge lint`, no hardcoded credentials, 335 unit tests.
 
 ## Security review
 

@@ -815,7 +815,7 @@ Five minor deploys to development: 9.19.0 (the actions, their descriptions and t
   | get-handoff-pack "Cassi" | live read | 7.1 s | 12 KB |
   | get-handoff-pack "me" | live read, reused from the call before | 2.1 s | 15 KB |
   | suggest-successors "Cassi Owens", PHX3-26 | live read | 6.4 s | 2 KB |
-  | suggest-successors "Al" (Alana, 212 items) | live read, partial | 11.7 s | 25 KB |
+  | suggest-successors "Al" (Alana, 212 items: open work plus pages) | live read, partial | 11.7 s | 25 KB |
   | get-decisions "me" | saved handoff (handed over) | 1.8 s | 7–8 KB |
   | find-single-points-of-failure (PHX3) | cached scan | 1.6–2.2 s | 8 KB |
   | find-single-points-of-failure "MOBL" | scanned in the call | 3.2 s | 3 KB |
@@ -898,7 +898,7 @@ Five minor deploys to development: 9.19.0 (the actions, their descriptions and t
 - **MCP clients keep the tool list they loaded when they connected.** After each redeploy, Claude Code still showed the old descriptions and the old `scope` input. The radar action accepts both `project` and `scope`.
 - **A ready handoff from an earlier demo was used after a newer one was handed over** (9.20.0 picked the newest handoff that wasn't handed over). From 9.21.0 only the newest handoff counts.
 - **Big workloads:**
-  - Alana has 212 open items on the demo site. Her live read reached about 10 s before the people step, so it was skipped.
+  - Alana's pack has 212 items on the demo site: 100 open work items and 112 pages (Jira counts about 2,450 open items in all). Her live read reached about 10 s before the people step, so it was skipped.
   - The people step is what looks up account types. Without it, an app account ("Automation for Jira") showed up among her suggestions. The answer says the step wasn't checked.
   - The handoff wizard always runs that step, so this only affects quick Rovo answers for very busy people.
 - **Rovo invented people links.**
@@ -920,7 +920,7 @@ Five minor deploys to development: 9.19.0 (the actions, their descriptions and t
 
 ## Phase 9: Hardening (2026-12-14)
 
-Deployed: **10.0.0 (development)**. Results are in `docs/TEST_REPORT.md`.
+Deployed: **10.0.0**, then **10.2.0** (development). Results are in `docs/TEST_REPORT.md`.
 
 ### Facts
 - **Install links and the Marketplace don't mix.** The docs say apps "submitted for listing on Marketplace can't be shared via installation link". Judges need the link, so decide this before submitting the listing in Phase 10. Source: [Distribute your apps](https://developer.atlassian.com/platform/forge/distribute-your-apps/).
@@ -941,3 +941,20 @@ Deployed: **10.0.0 (development)**. Results are in `docs/TEST_REPORT.md`.
 - **Limits aren't failures.** `pack.gaps` means something failed, and rebuilding may help. `pack.limits` means Baton stopped at its own limit, and rebuilding won't help.
 - **Only 429 is retried for REST.** Jira and Confluence refuse those requests before doing anything, so it's safe for writes too.
 - **FSRT doesn't look inside `makeResolver`.** Its clean result says little about resolvers.
+
+### Surprises
+- **`roles` on `atlassianUserContent` stopped working.** It was intermittent in Phases 1, 3 and 5. On Dec 19 it failed every time.
+  - Tested with a temporary probe (10.1.0, since removed), three runs each for two people:
+
+    | Query | Result |
+    |---|---|
+    | With `roles`, six versions (page size 5 or 25; since 90, 365 or 3650 days; pages only; all three roles) | Failed 36 of 36 |
+    | Without `roles`, since 90, 365 or 3650 days | Worked 18 of 18 |
+  - Without `roles`, the answer mixes created, watched and mentioned items. `createdBy` keeps those whose author (or reporter) is the person. For Alana that was 118 of 121.
+  - So Baton sends no `roles` filter anywhere, and a test enforces it. Worth reporting to Atlassian.
+- **`GET /rest/api/3/user/bulk` can return `null` entries.** One crashed the successor lookup for Alana. It's inferred from the error and the fix; the raw answer wasn't logged.
+- **A model counts what it's shown.** Given 60 of 211 items, it wrote "Alana has 60 open items". Refs and keys were checked, but not totals.
+- **Handing over concentrates work.** Moving 11 of Ansh's items to three people put three more epics mostly with one person, so the radar went up after the handoff.
+
+### Known limits
+- "Due in N days" and "today" in a pack are still worked out in UTC, so they can be a day off in the evening in the Americas.
