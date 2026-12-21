@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baton video cards</title>
+<!--
+  Graphics for the demo video. Each <section id="name"> renders to docs/video/png/<name>.png at 3840×2160
+  (1920×1080 at 2×): node scripts/render-video-cards.mjs
+  Open this file with #all on the end of the address to see every card at once.
+  Cards are full-frame. Overlays (class "overlay") have a transparent background for the video editor.
+  Text only: product names, no third-party logos. Every number comes from docs/TEST_REPORT.md, docs/FINDINGS.md or
+  the source named on the card.
+-->
+<style>
+  :root {
+    --bg: #0a1020; --surface: #111a2e; --surface-2: #16213a; --border: #253352;
+    --text: #eef2fa; --text-2: #b6c0d6; --text-3: #8592ad;
+    --brand: #5c9bff; --brand-deep: #1868db; --ok: #4bce97; --warn: #f5cd47; --danger: #f87168; --ai: #a899f2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; }
+  body { font-family: -apple-system, "SF Pro Display", BlinkMacSystemFont, Inter, "Helvetica Neue", sans-serif;
+         color: var(--text); -webkit-font-smoothing: antialiased; }
+  section { width: 1920px; height: 1080px; position: relative; overflow: hidden; display: none; }
+  section:target, body.all section { display: flex; }
+  body.all section { margin-bottom: 40px; outline: 1px dashed #445; }
+  .card { padding: 90px 128px 130px; flex-direction: column; justify-content: center;
+          background:
+            radial-gradient(1200px 700px at 90% -15%, rgba(24, 104, 219, 0.45), transparent 62%),
+            radial-gradient(900px 600px at -10% 115%, rgba(120, 90, 230, 0.18), transparent 62%),
+            var(--bg); }
+  .card::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                 background-image: radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 28px 28px; }
+  .card > * { position: relative; z-index: 1; }
+  .eyebrow { font-size: 26px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--brand); }
+  h1 { font-size: 80px; line-height: 1.05; font-weight: 800; letter-spacing: -0.025em; margin-top: 20px; }
+  .lede { font-size: 34px; line-height: 1.35; color: var(--text-2); }
+  .mt { margin-top: 36px; } .mt-l { margin-top: 60px; }
+  .ico { width: 1em; height: 1em; flex: none; display: inline-block; }
+  .ico svg { width: 100%; height: 100%; display: block; }
+  .chips { display: flex; gap: 18px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 14px; padding: 16px 26px; border-radius: 999px;
+          font-size: 28px; font-weight: 650; background: rgba(255,255,255,0.05); border: 1.5px solid var(--border); color: var(--text); }
+  .chip .ico { font-size: 30px; color: var(--brand); }
+  .footer { position: absolute; left: 128px; right: 128px; bottom: 60px; font-size: 24px; color: var(--text-3);
+            display: flex; justify-content: space-between; gap: 40px; z-index: 1; }
+  .box { background: rgba(17, 26, 46, 0.92); border: 1.5px solid var(--border); border-radius: 26px; padding: 34px 36px; }
+  .box h3 { font-size: 34px; font-weight: 750; line-height: 1.15; display: flex; align-items: center; gap: 16px; }
+  .box h3 .ico { font-size: 40px; color: var(--brand); }
+  .box p { font-size: 27px; line-height: 1.38; color: var(--text-2); margin-top: 14px; }
+  .num { display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 58px; border-radius: 50%;
+         background: rgba(92, 155, 255, 0.16); color: var(--brand); font-size: 30px; font-weight: 800; }
+  .ok { color: var(--ok) !important; } .ai { color: var(--ai) !important; } .warn { color: var(--warn) !important; }
+
+  /* Baton's mark, from static/baton-ui/public/icon.svg */
+  .mark { display: block; }
+
+  /* 01 title, 07 end */
+  #t01-title, #t07-end, #thumbnail { justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 48px; }
+  .brand .mark { width: 190px; height: 190px; filter: drop-shadow(0 24px 60px rgba(24,104,219,0.55)); }
+  .brand .name { font-size: 172px; font-weight: 800; letter-spacing: -0.035em; line-height: 1; }
+  .tag { font-size: 62px; font-weight: 650; color: var(--text-2); margin-top: 48px; letter-spacing: -0.015em; }
+  .tag b { color: var(--text); font-weight: 750; }
+
+  /* 02 problem */
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 32px; margin-top: 70px; }
+  .stat { background: rgba(17, 26, 46, 0.9); border: 1.5px solid var(--border); border-radius: 28px; padding: 44px 44px 48px; }
+  .stat .big { font-size: 112px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+  .stat .big small { font-size: 56px; font-weight: 750; }
+  .stat .big.word { font-size: 56px; line-height: 1.1; padding: 12px 0 16px; }
+  .stat p { font-size: 31px; line-height: 1.32; color: var(--text-2); margin-top: 24px; }
+  .stat.accent .big { color: var(--brand); }
+
+  /* 03 how */
+  .steps { display: grid; grid-template-columns: 1fr 56px 1fr 56px 1fr 56px 1fr; margin-top: 56px; align-items: stretch; }
+  .steps .box { padding: 32px 30px; }
+  .steps .box h3 { font-size: 36px; margin-top: 22px; }
+  .steps .box p { font-size: 25px; }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 40px; }
+  .wide { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 32px; }
+  .wide .box p { font-size: 26px; }
+
+  /* 04 trust */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 52px; }
+  .grid2 .box { padding: 36px 40px; }
+
+  /* 05 under the hood */
+  .arch { display: grid; grid-template-columns: 1fr 64px 1fr 64px 1.25fr; margin-top: 48px; align-items: start; }
+  .arch .arrow { align-self: center; }
+  .col { display: flex; flex-direction: column; gap: 18px; }
+  .col .label { font-size: 22px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 750; color: var(--text-3); margin-bottom: 2px; }
+  .col .box { padding: 22px 28px; border-radius: 22px; }
+  .col .box h3 { font-size: 29px; }
+  .col .box h3 .ico { font-size: 34px; }
+  .col .box p { font-size: 23px; margin-top: 8px; }
+  .core { border-color: rgba(92, 155, 255, 0.55); background: rgba(24, 104, 219, 0.12); }
+  .ext { border-color: rgba(75, 206, 151, 0.45); }
+  .aib { border-color: rgba(168, 153, 242, 0.5); }
+
+  /* 06 proof */
+  .proof { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; margin-top: 64px; }
+  .proof .stat { padding: 40px 36px 44px; }
+  .proof .stat .big { font-size: 96px; }
+  .proof .stat p { font-size: 28px; }
+
+  /* overlays: a lower third, bottom left */
+  .overlay { background: transparent; }
+  .lt { position: absolute; left: 72px; bottom: 76px; display: flex; align-items: center; gap: 22px;
+        padding: 22px 34px 22px 26px; border-radius: 22px; background: rgba(10, 16, 32, 0.88);
+        border: 1.5px solid rgba(92, 155, 255, 0.45); box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
+  .lt .mark { width: 54px; height: 54px; }
+  .lt b { font-size: 36px; font-weight: 750; letter-spacing: -0.01em; color: var(--text); }
+  .lt span { font-size: 36px; font-weight: 550; color: var(--text-2); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="baton" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#1868DB"/><path d="M6 17.5 15.5 8M13 7.5h3.5V11" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7" cy="16.5" r="1.6" fill="#fff"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></symbol>
+    <symbol id="i-graph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.3 7.2 10.6 16M16.7 7.2 13.4 16M7.5 6h9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.3 3 3 6-6.3"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18 15 7M11 6.5h5v5"/><circle cx="5" cy="17" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.5 4.5 5.5V11c0 5 3.3 8.6 7.5 10.5 4.2-1.9 7.5-5.5 7.5-10.5V5.5z"/><path d="m8.8 11.8 2.3 2.3 4.2-4.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3c.7 4.3 2.7 6.3 7 7-4.3.7-6.3 2.7-7 7-.7-4.3-2.7-6.3-7-7 4.3-.7 6.3-2.7 7-7z"/><path d="M19 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.3-2.2 1-2.5 2.5-.3-1.5-1-2.2-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z"/></symbol>
+    <symbol id="i-radar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5"/><path d="M12 12 18.5 5.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5h16v10.5H10l-4.5 3.5V16H4z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01" stroke-linecap="round" stroke-width="2.8"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5M9 12h7M9 16h5" stroke-linecap="round"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .6-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 18.5z"/></symbol>
+    <symbol id="i-fn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5H8a2.5 2.5 0 0 0-2.5 2.5v2.5L4 12l1.5 2.5V17A2.5 2.5 0 0 0 8 19.5h1M15 4.5h1A2.5 2.5 0 0 1 18.5 7v2.5L20 12l-1.5 2.5V17a2.5 2.5 0 0 1-2.5 2.5h-1"/></symbol>
+  </defs>
+</svg>
+
+<!-- 01 · title -->
+<section class="card" id="t01-title">
+  <div class="brand"><svg class="mark"><use href="#baton"/></svg><div class="name">Baton</div></div>
+  <div class="tag">Context shouldn't leave <b>when people do.</b></div>
+  <div class="chips mt-l">
+    <span class="chip"><span class="ico"><svg><use href="#i-hand"/></svg></span>Handoffs for Jira and Confluence</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-graph"/></svg></span>Teamwork Graph</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-chat"/></svg></span>Rovo agent</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-term"/></svg></span>MCP tools</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-shield"/></svg></span>Runs on Atlassian</span>
+  </div>
+</section>
+
+<!-- 02 · problem -->
+<section class="card" id="t02-problem">
+  <div class="eyebrow">The problem</div>
+  <h1>When people leave, their context leaves too.</h1>
+  <div class="stats">
+    <div class="stat accent"><div class="big">42<small>%</small></div><p>of institutional knowledge is unique to one person, U.S. workers said in a survey.</p></div>
+    <div class="stat"><div class="big">5.3<small> h</small></div><p>a week, per worker, spent waiting for information or recreating it.</p></div>
+    <div class="stat"><div class="big word">The usual handover</div><p>A checklist and a page written on the last day. The decisions, the blockers and who knows what get lost.</p></div>
+  </div>
+  <div class="footer"><span>Figures: Panopto and YouGov, Workplace Knowledge and Productivity Report (2018), a survey of more than 1,000 U.S. workers.</span></div>
+</section>
+
+<!-- 03 · how it works -->
+<section class="card" id="t03-how">
+  <div class="eyebrow">How Baton works</div>
+  <h1>Pick a person. Review. Hand over.</h1>
+  <div class="steps">
+    <div class="box"><span class="num">1</span><h3>Pick</h3><p>Who, why and their last day: going on leave, changing teams or leaving.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><span class="num">2</span><h3>Gather</h3><p>Teamwork Graph, Jira and Confluence, read as you. Ready in about 15 seconds.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><span class="num">3</span><h3>Review</h3><p>A successor for every item, with reasons. Risks, decisions with exact quotes, an AI summary.</p></div>
+    <div class="arrow">→</div>
+    <div class="box"><span class="num">4</span><h3>Hand over</h3><p>Reassign with a context comment, a Handoff work item, a Confluence page and an audit log.</p></div>
+  </div>
+  <div class="wide">
+    <div class="box"><h3><span class="ico"><svg><use href="#i-radar"/></svg></span>Bus-factor radar</h3><p>Before anyone leaves: the epics and pages only one person knows, ranked by impact. Plan a shadow and create the task from there.</p></div>
+    <div class="box"><h3><span class="ico"><svg><use href="#i-chat"/></svg></span>Rovo agent and MCP</h3><p>The same read-only answers in Rovo chat and in any MCP client, always as the signed-in person.</p></div>
+  </div>
+  <div class="footer"><span>For engineering managers, team leads, and anyone about to go on leave.</span></div>
+</section>
+
+<!-- 04 · trust -->
+<section class="card" id="t04-trust">
+  <div class="eyebrow">Built to be trusted</div>
+  <h1>AI you can check. Changes you approve.</h1>
+  <div class="grid2">
+    <div class="box"><h3><span class="ico"><svg><use href="#i-user"/></svg></span>Read as you</h3><p>Every read runs as the signed-in person, so Baton only shows what you can already see.</p></div>
+    <div class="box"><h3><span class="ico ok"><svg><use href="#i-quote"/></svg></span>Verified decisions</h3><p>Each decision needs an exact quote. Baton checks it word for word against the source and drops anything it can't find.</p></div>
+    <div class="box"><h3><span class="ico ai"><svg><use href="#i-spark"/></svg></span>Grounded summary</h3><p>Every summary line must cite items in the pack. A line that cites nothing, or gets a total wrong, is dropped.</p></div>
+    <div class="box"><h3><span class="ico"><svg><use href="#i-check"/></svg></span>You confirm every change</h3><p>Writes only happen after you review and confirm. The agent and MCP tools only read. Every change is in an audit log.</p></div>
+  </div>
+  <div class="footer"><span>Runs on Atlassian: Forge functions, Forge storage and Forge LLMs. No outside servers, and stored data expires.</span></div>
+</section>
+
+<!-- 05 · under the hood -->
+<section class="card" id="t05-hood">
+  <div class="eyebrow">Under the hood</div>
+  <h1>Three ways in. One action layer.</h1>
+  <div class="arch">
+    <div class="col">
+      <div class="label">Ways in</div>
+      <div class="box"><h3><span class="ico"><svg><use href="#i-hand"/></svg></span>Baton in Jira</h3><p>Custom UI, Atlassian Design System</p></div>
+      <div class="box"><h3><span class="ico"><svg><use href="#i-chat"/></svg></span>Rovo agent</h3><p>Plus a reusable handoff-planner skill</p></div>
+      <div class="box"><h3><span class="ico"><svg><use href="#i-term"/></svg></span>MCP server</h3><p>Five tools for any MCP client</p></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="col">
+      <div class="label">Forge functions</div>
+      <div class="box core"><h3><span class="ico"><svg><use href="#i-fn"/></svg></span>Five read-only actions</h3><p>Shared by the agent, the skill and MCP. Under 15 s each.</p></div>
+      <div class="box core"><h3><span class="ico"><svg><use href="#i-graph"/></svg></span>One graph client</h3><p>Pagination, scope checks, retries only on rate limits</p></div>
+      <div class="box core"><h3><span class="ico"><svg><use href="#i-check"/></svg></span>Checks in code</h3><p>Successor scoring, quote verification, risk rules</p></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="col">
+      <div class="label">Runs on Atlassian</div>
+      <div class="box ext"><h3><span class="ico ok"><svg><use href="#i-graph"/></svg></span>Teamwork Graph</h3><p>Curated queries over 15 object types, read as the user</p></div>
+      <div class="box ext"><h3><span class="ico ok"><svg><use href="#i-page"/></svg></span>Jira and Confluence</h3><p>Open work, blockers, comments, page history</p></div>
+      <div class="box aib"><h3><span class="ico ai"><svg><use href="#i-spark"/></svg></span>Forge LLMs</h3><p>Claude Haiku finds decisions, Claude Sonnet writes the summary</p></div>
+      <div class="box ext"><h3><span class="ico ok"><svg><use href="#i-db"/></svg></span>Forge storage</h3><p>Packs, radar scans and the audit log, each with an expiry</p></div>
+    </div>
+  </div>
+  <div class="footer"><span>TypeScript · 338 unit tests · no outside servers</span><span>github.com/anshsahny/baton</span></div>
+</section>
+
+<!-- 06 · measured on a new site -->
+<section class="card" id="t06-proof">
+  <div class="eyebrow">Measured on a brand-new site</div>
+  <h1>First screen to ready pack: 1 min 44 s.</h1>
+  <div class="proof">
+    <div class="stat"><div class="big">33<small> s</small></div><p>to create the demo workspace: a Jira project and a Confluence space</p></div>
+    <div class="stat accent"><div class="big">11<small> s</small></div><p>to build the handoff pack from Teamwork Graph, Jira and Confluence</p></div>
+    <div class="stat"><div class="big ai">28<small> s</small></div><p>to the AI summary and 20 decisions, every quote verified</p></div>
+    <div class="stat"><div class="big ok">4.7<small> s</small></div><p>to hand over: the Handoff work item and the Confluence page</p></div>
+  </div>
+  <div class="footer"><span>Production build, installed from the install link on a new free Atlassian site by a new account, Dec 21, 2026. Timings from Forge logs.</span></div>
+</section>
+
+<!-- 07 · end -->
+<section class="card" id="t07-end">
+  <div class="brand"><svg class="mark"><use href="#baton"/></svg><div class="name">Baton</div></div>
+  <div class="tag">Context shouldn't leave <b>when people do.</b></div>
+  <div class="lede mt-l">Install link and guide: <b style="color:var(--text)">github.com/anshsahny/baton</b></div>
+  <div class="footer"><span>Built on Forge for Codegeist 2026</span><span>Teamwork Graph · Rovo · MCP · Runs on Atlassian</span></div>
+</section>
+
+<!-- YouTube thumbnail (rendered at 1280×720 by the script) -->
+<section class="card" id="thumbnail">
+  <div class="brand"><svg class="mark"><use href="#baton"/></svg><div class="name">Baton</div></div>
+  <div class="tag">Context shouldn't leave <b>when people do.</b></div>
+  <div class="chips mt-l">
+    <span class="chip"><span class="ico"><svg><use href="#i-graph"/></svg></span>Teamwork Graph</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-chat"/></svg></span>Rovo agent</span>
+    <span class="chip"><span class="ico"><svg><use href="#i-term"/></svg></span>MCP</span>
+  </div>
+</section>
+
+<!-- Overlays: lower thirds, transparent -->
+<section class="overlay" id="o1-site"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>A real Atlassian site</b><span>· Baton in Jira</span></div></section>
+<section class="overlay" id="o2-graph"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Read as you</b><span>· Teamwork Graph, Jira, Confluence</span></div></section>
+<section class="overlay" id="o3-summary"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Forge LLM summary</b><span>· every line linked to the pack</span></div></section>
+<section class="overlay" id="o4-verified"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Verified quotes</b><span>· checked word for word</span></div></section>
+<section class="overlay" id="o5-confirm"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Nothing changes</b><span>· until you confirm</span></div></section>
+<section class="overlay" id="o6-radar"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Bus-factor radar</b><span>· before anyone leaves</span></div></section>
+<section class="overlay" id="o7-rovo"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Rovo agent</b><span>· read-only actions, as you</span></div></section>
+<section class="overlay" id="o8-mcp"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>MCP server</b><span>· the same tools in any client</span></div></section>
+
+<script>if (location.hash === '#all') document.body.classList.add('all');</script>
+</body>
+</html>
