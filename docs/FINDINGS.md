@@ -958,3 +958,20 @@ Deployed: **10.0.0**, then **10.2.0** (development). Results are in `docs/TEST_R
 
 ### Known limits
 - "Due in N days" and "today" in a pack are still worked out in UTC, so they can be a day off in the evening in the Americas.
+
+## Phase 10: Publish (2026-12-21)
+
+### Facts
+- **First production deploy: 2.0.0.** Each environment numbers its own versions; development is on 10.4.0. No Forge variables are needed in either.
+- **Forge LLM limits** (limits page, read 2026-12-20). All three answer HTTP 429:
+  - 100 requests a minute per site.
+  - 500,000 tokens a minute per site and model.
+  - **$1.00 of usage an hour per app**, for apps that aren't paid Marketplace apps, shared by all its environments and installations.
+  - A pack costs about $0.03–0.06, so roughly 20–35 packs an hour across every judge and our own testing. 10.4.0 replaces the raw `FORGE_LLMS_USAGE_QUOTA_EXCEEDED` with a note saying to rebuild after the hour. It's tested with a fake LLM; the real error hasn't been seen.
+- **Marketplace vs. the install link:**
+  - An app with a required and an optional Atlassian app (Baton: Jira required, Confluence optional) "can only be listed on Marketplace as paid apps; free listings are not supported" (App compatibility page).
+  - An app that is submitted for listing, or has a license in its manifest, can't be shared by install link. The docs' workaround is a copy of the code registered as a separate, unlicensed app.
+  - The partner profile comes from publishing the Developer Space (Phase 0 notes above): billing account, billing consent and the Marketplace Partner Agreement, and it can't be undone.
+  - Changing Baton to Jira-only would lose Confluence REST (Spike D), and compatibility can't be changed while it's installed anywhere.
+- **MCP exposure is off by default.** A site or org admin turns it on per site, under Atlassian Administration → Apps → Sites → site → Connected apps → Baton. From Jan 5, 2027, apps with `rovo:mcp` must declare `app.rovo`; Baton already does.
+- The Forge CLI in the project (16.1.0) warns that it's out of date. Not updated, to keep the toolchain fixed until submission.

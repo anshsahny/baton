@@ -4,7 +4,23 @@
 
 Baton is an Atlassian Forge app (Codegeist 2026). It turns a departure, leave or team change into a reviewed, one-click handoff built from Teamwork Graph context, and flags single points of failure before anyone leaves.
 
-> Work in progress. Install instructions will be in `docs/INSTALL.md`.
+## What it does
+
+- **Handoff packs.** Pick a person, a reason and a last day. Baton gathers their open work, pages, teams, goals and pull requests from the Teamwork Graph, Jira and Confluence, as you. It suggests a successor for each item with its reasons, and finds the decisions they recorded, each with an exact quote that Baton checks against the source.
+- **One-click hand over, after review.** Baton reassigns the work, comments with context, creates a Handoff work item and a Confluence handover page, and logs every change.
+- **Bus-factor radar.** It ranks the epics and pages only one person knows, before anyone leaves, and plans a shadow.
+- **Rovo agent and MCP tools.** The same read-only answers in Rovo chat and in any MCP client, such as Claude Code.
+- **Runs on Atlassian.** No outside servers. The AI is Forge LLMs. Baton only shows what the signed-in person can see.
+
+## Install
+
+You need a Jira and Confluence Cloud site, with Rovo for the agent and MCP tools, and site and organization admin rights.
+
+1. Open the install link: **INSTALL_LINK**. Install Baton in Jira, then open the link again and install it in Confluence on the same site.
+2. In Jira, open **Apps → Baton → Setup** and select **Create demo workspace**.
+3. Open **Handoffs → New handoff**, pick yourself, and select **Build handoff pack**.
+
+The full guide, with a three-minute tour, MCP setup, troubleshooting and removal, is in [docs/INSTALL.md](docs/INSTALL.md). What Baton keeps and for how long: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
