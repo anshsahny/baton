@@ -1,6 +1,6 @@
 # Test report
 
-Phase 9, hardening. Checked on the demo site on 2026-12-19 with Baton **10.0.0** (development), then fixed in **10.2.0**.
+Phase 9, hardening. Checked on the demo site on 2026-12-19 with Baton **10.0.0** (development), fixed in **10.2.0** and checked again on 2026-12-20. Now **10.3.0**.
 
 How each result was checked:
 - **Site:** seen on the demo site, with `forge logs` checked.
@@ -12,13 +12,13 @@ How each result was checked:
 
 | Check | Result |
 |---|---|
-| Every error state is helpful | Pass in the harness and tests. On the site: a failing graph query and a very large workload. |
-| Zero console errors | Pass in the harness. On the site, Ansh reported nothing beyond the [findings below](#site-check). |
-| Pack build under 60 s | Pass on the site: ready to review in 8 s, or 16 s for someone with about 2,450 open items. |
+| Every error state is helpful | Pass in the harness and tests. On the site: a failing graph query and a very large workload, both fixed and checked again. |
+| Zero console errors | Pass in the harness. On the site: Ansh reported nothing beyond the [findings below](#site-check), all of them fixed. |
+| Pack build under 60 s | Pass on the site: ready to review in 8–15 s, AI included in under 30 s. |
 | App review and security review, findings fixed | Pass |
 | Dev-only views removed | Pass |
 | Personal data: minimised, expires, reported | Pass. The first weekly run worked on the site; see [Personal data](#personal-data). |
-| Fresh install on a second site | **Pending** |
+| Fresh install on a second site | **Pending** (below) |
 
 ## Error matrix
 
@@ -42,10 +42,11 @@ From `forge logs` on the demo site, 10.0.0:
 
 | Step | Demo data (13 items) | Very large workload (100 items, 111 pages) |
 |---|---|---|
-| Pack ready to review, from the start | 8.0 s | 15.5 s |
-| AI summary and decisions, after that | 9.4 s | 7.5 s |
-| Hand over 11 items, with the work item and page | 11.2 s | not run |
-| Radar scan | 3.4 s | |
+| Pack ready to review, from the start | 8.0 s; 15 s on 10.2.0 | 15.5 s; 15 s on 10.2.0 |
+| AI summary and decisions, after that | 9.4 s; 14 s on 10.2.0 | 7.5 s; 13 s on 10.2.0 |
+| Hand over, with the work item and page | 11 items in 11.2 s; 2 items and 12 pages listed in 8.5 s on 10.2.0 | not run |
+| Radar scan | 3.4 s; 5.1 s on 10.2.0 | |
+| Diagnostics | 1.5–2.3 s on 10.2.0 | |
 | Rovo, live read (limit 15 s) | 6.4 s | 10.1 s on 10.2.0 |
 
 Every step over a second shows progress. The first screen no longer waits for a backend call.
@@ -56,13 +57,13 @@ Ansh, 2026-12-19, on 10.0.0. He reported three things, and nothing else wrong. T
 
 | Found | Cause | Fixed in 10.2.0 | Checked on the site |
 |---|---|---|---|
-| Three Teamwork Graph queries failed in Diagnostics | The `roles` filter on `atlassianUserContent` now always fails on Atlassian's side | "Created pages and posts" is asked for without it. The other two were used only by Diagnostics, so they're gone | Yes, in Rovo for Alana: 118 pages and posts. Diagnostics itself: pending |
-| His own pack had no pages or page decisions | The same query. The pack did say it may be incomplete | Same fix | The new query returned 14 of his pages. A new pack: pending |
+| Three Teamwork Graph queries failed in Diagnostics | The `roles` filter on `atlassianUserContent` now always fails on Atlassian's side | "Created pages and posts" is asked for without it. The other two were used only by Diagnostics, so they're gone | Yes: Diagnostics passes every check, and Alana's pack has 112 pages |
+| His own pack had no pages or page decisions | The same query. The pack did say it may be incomplete | Same fix | Yes: his new pack has 12 pages and 7 decisions |
 | 211 items for Alana, not 212 | Not a bug. 211 was 100 open items plus 111 pages, and the expected number was wrong. She has about 2,450 open items | | Yes |
-| 13 radar flags, not 10 | 12 are right: his handoff moved 11 items, which left three more epics mostly with one person and cleared one. The 13th was Baton's own handover page | Handover pages are left out of the radar and packs | Pending: expect 12 |
+| 13 radar flags, not 10 | 12 are right: his handoff moved 11 items, which left three more epics mostly with one person and cleared one. The 13th was Baton's own handover page | Handover pages are left out of the radar and packs | Yes: 12 flags |
 | Possible successors weren't checked for Alana | Jira answers `null` for an account it can't show, and the step crashed | Those accounts are skipped | Yes, in Rovo |
-| The AI summary said Alana has "60 open items" | The model saw 60 items and counted them | It's told the totals, and a line with any other total is dropped | Pending: needs a new pack |
-| The handover page was dated Dec 20 on the evening of Dec 19 | Dates were in UTC | The reviewer's time zone, from Jira | Pending: needs a new handoff |
+| The AI summary said Alana has "60 open items" | The model saw 60 items and counted them | It's told the totals, and a line with any other total is dropped | Yes: "about 2454 open work items, and Baton read the 101 with the earliest due dates". That line began "This pack shows only 60 of 213 items", which is wrong: the pack lists all 213. The note to the model said it badly; reworded in 10.3.0, not yet seen on the site |
+| The handover page was dated Dec 20 on the evening of Dec 19 | Dates were in UTC | The reviewer's time zone, from Jira | Yes, reported by Ansh; the logs don't record the title |
 
 ## Fresh install
 
