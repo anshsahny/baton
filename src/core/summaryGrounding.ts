@@ -68,7 +68,7 @@ export function summaryInput(pack: Pack, decisions: readonly Decision[], reason?
     return { ref, decision: d.decision, ...(d.rationale ? { why: d.rationale } : {}), source: d.key ?? d.sourceTitle };
   });
   const openWork = pack.sections.openWork.length;
-  const notEverything = [...(inPack > items.length ? [`Only ${items.length} of the ${inPack} items in this pack are listed, and ${openWork} of those ${inPack} are open work items.`] : []), ...Object.values(pack.limits ?? {})];
+  const notEverything = [...(inPack > items.length ? [`You are shown ${items.length} of the ${inPack} items in this pack. The pack itself lists all ${inPack}, and ${openWork} of them are open work items.`] : []), ...Object.values(pack.limits ?? {})];
   const data = {
     person: pack.subject.name,
     ...(reason ? { reason } : {}),

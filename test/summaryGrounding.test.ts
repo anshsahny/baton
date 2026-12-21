@@ -81,7 +81,8 @@ describe('when the model sees only part of the work', () => {
   it('says what is missing, with the totals', () => {
     const cut = summaryInput(busy, []);
     const said = (cut.data as { notEverything: string[] }).notEverything;
-    expect(said[0]).toMatch(/^Only 60 of the \d+ items in this pack are listed, and 100 of those \d+ are open work items\.$/);
+    // Seen on the site with the first wording: "This pack shows only 60 of 213 items". The pack lists them all.
+    expect(said[0]).toMatch(/^You are shown 60 of the (\d+) items in this pack\. The pack itself lists all \1, and 100 of them are open work items\.$/);
     expect(said[1]).toContain('about 2450 open work items');
   });
 
