@@ -75,6 +75,21 @@ export function costUsd(price: ModelPrice | undefined, inputTokens: number, outp
   return Number((credits.in * CREDIT_USD.input + credits.out * CREDIT_USD.output).toFixed(5));
 }
 
+/**
+ * What to tell the reader when a Forge LLM limit stopped the AI part, from `describeLlmError`'s text; otherwise undefined.
+ * Limits (developer.atlassian.com/platform/forge/limits-llm, 2026-12-20), all answered with HTTP 429: 100 requests a minute
+ * per site, 500,000 tokens a minute per site and model, and $1.00 of usage an hour for an app that isn't a paid Marketplace
+ * app, shared by all its environments and installations.
+ */
+export function llmLimitNote(error: string | undefined): string | undefined {
+  if (!error) return undefined;
+  if (/USAGE_QUOTA_EXCEEDED/i.test(error)) {
+    return "Baton has used this hour's AI allowance on Atlassian, which every site using Baton shares. Rebuild the pack after the start of the next hour (UTC) to add the summary and decisions.";
+  }
+  if (/HTTP 429|RATE_LIMIT_EXCEEDED|TOKEN_LIMIT_EXCEEDED/i.test(error)) return 'The AI on Atlassian was busy. Rebuild the pack in a minute to add the summary and decisions.';
+  return undefined;
+}
+
 /** A short, log-safe description of an LLM failure (never includes the prompt). */
 export function describeLlmError(e: unknown): string {
   const err = e as { name?: string; message?: string; status?: number; code?: string } | undefined;

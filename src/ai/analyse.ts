@@ -7,7 +7,7 @@
 
 import { mapLimit } from '../core/concurrency';
 import { type AiCallStat, type Decision, type GatheredContext, type Pack, type PackAi, type SourceDoc } from '../core/handoff';
-import { costUsd, describeLlmError, isCutOff, toolArguments, type ChatRequest, type LlmClient, type ModelPrice } from '../core/llm';
+import { costUsd, describeLlmError, isCutOff, llmLimitNote, toolArguments, type ChatRequest, type LlmClient, type ModelPrice } from '../core/llm';
 import { summaryInput, verifySummary, type LineDrop } from '../core/summaryGrounding';
 import { MIN_QUOTE_CHARS, normaliseForMatch } from '../core/text';
 import { authoredBy, batchDocuments, numberDecisions, verifyDecisions, type RejectReason } from '../core/verifyDecisions';
@@ -155,7 +155,8 @@ export async function runAi(ctx: GatheredContext, pack: Pack, opts: AiOptions): 
     });
     if (failed === batches.length) {
       decisionsStatus = 'failed';
-      notes.push(`Decisions couldn't be extracted: ${calls.find((c) => c.task === 'decisions' && c.error)?.error ?? 'the AI call failed'}.`);
+      const error = calls.find((c) => c.task === 'decisions' && c.error)?.error;
+      notes.push(llmLimitNote(error) ?? `Decisions couldn't be extracted: ${error ?? 'the AI call failed'}.`);
     } else if (failed) {
       notes.push(`Some comments and pages couldn't be read for decisions (${failed} of ${batches.length} batches failed).`);
     }
@@ -186,7 +187,10 @@ export async function runAi(ctx: GatheredContext, pack: Pack, opts: AiOptions): 
       } else summary = { overview: v.overview, risks: v.risks };
     } catch {
       summaryStatus = 'failed';
-      notes.push(`AI summary unavailable: ${calls.find((c) => c.task === 'summary' && c.error)?.error ?? 'the AI call failed'}.`);
+      const error = calls.find((c) => c.task === 'summary' && c.error)?.error;
+      const limit = llmLimitNote(error);
+      if (!limit) notes.push(`AI summary unavailable: ${error ?? 'the AI call failed'}.`);
+      else if (!notes.includes(limit)) notes.push(limit);
     }
   }
 

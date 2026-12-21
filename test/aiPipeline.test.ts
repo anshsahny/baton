@@ -83,6 +83,24 @@ describe('runAi', () => {
     expect(JSON.stringify(pack.sections)).toBe(before);
   });
 
+  // Forge LLM limits answer 429 (developer.atlassian.com/platform/forge/limits-llm). The hourly allowance is shared by every
+  // site using Baton, so judges trying it at once could reach it: say what to do, once, without the raw code.
+  it.each([
+    ['FORGE_LLMS_USAGE_QUOTA_EXCEEDED', /^Baton has used this hour's AI allowance on Atlassian.*next hour \(UTC\)/],
+    ['RATE_LIMIT_EXCEEDED', /^The AI on Atlassian was busy\. Rebuild the pack in a minute/],
+    ['FORGE_LLMS_TOKEN_LIMIT_EXCEEDED', /^The AI on Atlassian was busy\./],
+  ])('says what to do when a Forge LLM limit (%s) stops the AI part', async (code, note) => {
+    const { ctx, pack } = setup();
+    const llm = fakeLlm(() => {
+      throw Object.assign(new Error('Limit exceeded'), { name: 'ForgeLlmAPIError', status: 429, code });
+    });
+    const ai = await runAi(ctx, pack, { llm });
+    expect(ai.status).toBe('unavailable');
+    expect(ai.note).toMatch(note);
+    expect(ai.note).not.toContain(code);
+    expect(ai.note!.match(/Rebuild the pack/g)).toHaveLength(1);
+  });
+
   it('keeps decisions when only the summary fails', async () => {
     const { ctx, pack, docs } = setup();
     const good = goodModel(docs);

@@ -6,7 +6,7 @@ import { runAi } from '../ai/analyse';
 import { forgeLlm } from '../ai/forgeLlm';
 import { executionCounts, executionState } from '../core/execute';
 import { analysisStuck, hasPack, newSteps, nextGatherStep, packSummary, pendingAi, REASONS, upgradePack, type GatheredContext, type HandoffReason, type HandoffRecord, type Pack, type PackAi, type Person } from '../core/handoff';
-import { describeLlmError } from '../core/llm';
+import { describeLlmError, llmLimitNote } from '../core/llm';
 import { buildPack, packDigest } from '../core/pack';
 import { applyReviewChanges, effectiveReview, type Review } from '../core/review';
 import type { HandoffView } from '../shared/defs';
@@ -177,7 +177,7 @@ async function addAi(id: string, rec: HandoffRecord, ctx: GatheredContext, pack:
       log: (e) => console.log(JSON.stringify({ ...e, id })),
     });
   } catch (e) {
-    ai = { ...(pack.ai ?? pendingAi(new Date(started))), status: 'unavailable', decisionsStatus: 'failed', summaryStatus: 'failed', finishedAt: new Date().toISOString(), note: `AI analysis failed: ${describeLlmError(e)}` };
+    ai = { ...(pack.ai ?? pendingAi(new Date(started))), status: 'unavailable', decisionsStatus: 'failed', summaryStatus: 'failed', finishedAt: new Date().toISOString(), note: llmLimitNote(describeLlmError(e)) ?? `AI analysis failed: ${describeLlmError(e)}` };
     console.error(JSON.stringify({ event: 'ai.failed', id, error: ai.note }));
   }
   pack.ai = ai;
