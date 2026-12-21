@@ -39,7 +39,7 @@ Tagline: **"Context shouldn't leave when people do."**
 1. **Best apps with Teamwork Graph integration** ← primary, Baton is built on TWG.
 2. **Best app with Atlassian MCP** ← `rovo:mcp` exposing Baton's GET actions; demo from an external MCP client (Claude Code / Claude Desktop).
 3. **Best Agents** ← `rovo:agent` + `rovo:skill` + actions; assignable on work items if the Studio "Work item" surface works for Forge agents (verify Phase 0).
-4. **Best Marketplace published app** ← submit free listing for review; provide review ticket link (Phase 10, stretch-but-planned).
+4. ~~**Best Marketplace published app**~~ ← **skipped** (Ansh, 2026-12-21): an app with Jira required and Confluence optional can only be listed as paid, and an app submitted for listing can't be shared by install link. See `docs/FINDINGS.md`, Phase 10.
 
 ## 2. Confirmed platform facts (researched Dec 12) — do not re-litigate
 
@@ -198,7 +198,7 @@ Tasks:
 1. `forge deploy -e production`; Developer console → Distribution → **Sharing** → generate install link (select Jira; and Confluence if Phase 0 requires). Test the link on a fresh site.
 2. `docs/INSTALL.md` (also as a public README section): prerequisites (org admin, Rovo site), install link, consent, "Setup → Create demo workspace", 3-minute guided tour, how to enable MCP exposure, troubleshooting (Diagnostics page), uninstall.
 3. **Marketplace submission (free)**: create Marketplace partner profile; listing copy, 144×144 logo, banner, 3–5 screenshots, highlights, privacy policy + EULA (host via GitHub Pages), support contact (email + repo issues), data-handling answers (Runs on Atlassian, no egress); submit for approval → record **review ticket link**. Check app-name conflicts first (fallback name "Baton — Handoff & Bus-factor").
-**Done when:** install link verified on a clean site; Marketplace ticket link saved in `docs/DEVPOST.md`.
+**Done when:** install link verified on a clean site. (Task 3 skipped, see bonus 4 above.)
 
 ### Phase 11 — Video, Devpost, marketing (Mon Dec 21)
 Tasks:

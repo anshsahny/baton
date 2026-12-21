@@ -973,5 +973,6 @@ Deployed: **10.0.0**, then **10.2.0** (development). Results are in `docs/TEST_R
   - An app that is submitted for listing, or has a license in its manifest, can't be shared by install link. The docs' workaround is a copy of the code registered as a separate, unlicensed app.
   - The partner profile comes from publishing the Developer Space (Phase 0 notes above): billing account, billing consent and the Marketplace Partner Agreement, and it can't be undone.
   - Changing Baton to Jira-only would lose Confluence REST (Spike D), and compatibility can't be changed while it's installed anywhere.
+  - **Decision (Ansh, 2026-12-21): skip the Marketplace bonus.** One app, shared by install link.
 - **MCP exposure is off by default.** A site or org admin turns it on per site, under Atlassian Administration → Apps → Sites → site → Connected apps → Baton. From Jan 5, 2027, apps with `rovo:mcp` must declare `app.rovo`; Baton already does.
 - The Forge CLI in the project (16.1.0) warns that it's out of date. Not updated, to keep the toolchain fixed until submission.
