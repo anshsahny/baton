@@ -19,3 +19,7 @@ coverage/
 
 # Local security scan output
 security-audit-artifacts/
+
+# Working notes, kept locally
+PLAN.md
+KICKOFF_PROMPT.md

@@ -1,9 +1,9 @@
 # Baton — project rules for Claude Code
 
-Baton is an Atlassian Forge app for **Codegeist 2026** (deadline **Mon Dec 22, 2026, 12:00 PM PT = 3:00 PM ET**, internal target: submitted by 12:00 PM ET).
+Baton is an Atlassian Forge app for **Codegeist 2026** (deadline **Tue Dec 22, 2026, 12:00 PM PT = 3:00 PM ET**, internal target: submitted by 12:00 PM ET).
 It turns a person's departure / leave / team change into a reviewed, one-click handoff using **Teamwork Graph** context, and flags single points of failure before anyone leaves.
 
-The full phased plan is in `PLAN.md`. **Work one phase at a time.** At the end of each phase: run the phase's tests, deploy, report results against the phase's "Done when" checklist, then STOP and wait for Ansh to verify before starting the next phase.
+The full phased plan is in `PLAN.md` (a local working file, not in the repo). **Work one phase at a time.** At the end of each phase: run the phase's tests, deploy, report results against the phase's "Done when" checklist, then STOP and wait for Ansh to verify before starting the next phase.
 
 ## Owner
 - Ansh, solo developer. Apple Silicon Mac. Prefers precise, minimal, verified changes over sweeping rewrites. Concise, honest reporting.

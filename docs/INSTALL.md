@@ -76,6 +76,7 @@ Start with **Setup → Diagnostics → Check again**. Each check says what's wro
 | You see | Do this |
 |---|---|
 | An empty or thin pack right after creating the demo workspace | The Teamwork Graph is still indexing. Wait until Diagnostics shows N/N items, then **Rebuild pack**. |
+| Diagnostics keeps showing some demo items as not returned, after you removed and recreated the demo workspace | The check reads the first 100 graph results, and deleted items from the old workspace can fill them. If the pack's Jira step says "0 not in Teamwork Graph yet", everything is indexed. |
 | "Connect Baton to Confluence" | Confluence wasn't ticked at install. Open the install link again, choose the same site and tick **Confluence**. Until then, the Handoff work item holds the whole handover. |
 | "Baton has used this hour's AI allowance" | Forge LLMs give each app a shared hourly allowance. The rest of the pack is complete. **Rebuild pack** after the hour. |
 | "Atlassian was busy" | Wait a minute, then **Rebuild pack** or **Scan again**. |

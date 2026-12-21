@@ -56,3 +56,7 @@ Layout:
 - `test/fixtures/`: the recorded Teamwork Graph schema and scrubbed responses. The tools that recorded them were removed in Phase 9; they're in the `phase-8` tag.
 
 Forge developer skills and the Forge MCP server for AI coding agents: `forge skills install --agent claude --scope project`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

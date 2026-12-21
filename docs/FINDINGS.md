@@ -748,7 +748,7 @@ Two minor deploys to development (9.17.0, then 9.18.0 to leave out the space's h
   - A page whose editors can't be read isn't flagged; the scan says how many there were.
   - App accounts never count.
 - **Impact** ranks open, in-progress, high-priority, due-soon and blocking work, and runbooks, on-call guides, incident reviews and decision records. It goes up when the holder is inactive. Every point shows as a chip on the row. The rules are in `src/core/busfactor.ts`.
-- **Goals are left out**, a departure from PLAN.md:
+- **Goals are left out**, a departure from the original plan:
   - Every goal has exactly one owner, so "one owner" would flag every goal.
   - The demo workspace has no goals to check against.
   - "Recent views" isn't used either; recent updates stand in for it.
@@ -980,3 +980,15 @@ Deployed: **10.0.0**, then **10.2.0** (development). Results are in `docs/TEST_R
 - **Forge LLMs and the Teamwork Graph both work on a free developer site.** That site indexed 36/36 demo items 19 s after Create, and Haiku and Sonnet both answered.
 - `forge logs -e production` showed the logs of a link install on a site owned by another account.
 - Solo mode was seen on a site for the first time, in the fresh install (`docs/TEST_REPORT.md`).
+
+## Phase 11: Video (2026-12-21)
+
+### Facts
+- **Demo video:** https://youtu.be/iWTv73EaDRU, public, 4:20. It was filmed on the demo site (development 10.4.0) with a fresh demo workspace (PHX4), and the C6 clip came from an external MCP client. The script, cards and render script are in `docs/video/`.
+
+### Surprises
+- **Diagnostics can call indexed demo items "not returned".**
+  - The indexing check reads the first 4 pages (100 results) of the person's reported work items and created content.
+  - Deleted items from removed demo workspaces still come back, as unavailable results, and fill that window. After three remove-and-create cycles, the reported query gave 20 items and 80 unavailable in those 4 pages, with more to read. So 11 of 36 demo items (PHX4-18 to PHX4-28) showed as not returned, and the check stayed pending.
+  - A handoff pack isn't limited the same way: it reads up to 8 pages and also reads Jira directly. The pack built at the same time said "0 not in Teamwork Graph yet".
+  - A first install has no deleted demo items, so it doesn't hit this. Not fixed, to avoid a deploy the day before the deadline. The install guide's troubleshooting table explains it.
