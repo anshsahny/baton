@@ -18,7 +18,7 @@ How each result was checked:
 | App review and security review, findings fixed | Pass |
 | Dev-only views removed | Pass |
 | Personal data: minimised, expires, reported | Pass. The first weekly run worked on the site; see [Personal data](#personal-data). |
-| Fresh install on a second site | **Pending** (below) |
+| Fresh install on a second site | **Moved to Phase 10** (below) |
 
 ## Error matrix
 
@@ -67,12 +67,12 @@ Ansh, 2026-12-19, on 10.0.0. He reported three things, and nothing else wrong. T
 
 ## Fresh install
 
-**Pending.** Two parts:
+**Moved to Phase 10** (Ansh, 2026-12-20). It uses the real install link there, as judges will. Install links only work for a production deploy, and installing from the CLI as the app's owner wouldn't test the consent judges see.
 
-1. **Phase 9, a free developer site (no Rovo):** installed from the CLI as the app's owner. Checks admin consent, an empty site, and that Baton works without Rovo.
-2. **Phase 10, a Rovo site from another account:** needs the install link, and links only work for a production deploy.
+1. **A free developer site (no Rovo):** the install link, admin consent, an empty site, and Baton without Rovo.
+2. **A Rovo site from another account**, if one is available.
 
-| Step | Free site | Rovo site (Phase 10) |
+| Step | Free site | Rovo site |
 |---|---|---|
 | Install and consent | | |
 | Setup → Create demo workspace | | |
