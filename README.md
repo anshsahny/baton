@@ -6,7 +6,7 @@ Baton is an Atlassian Forge app (Codegeist 2026). It turns a departure, leave or
 
 [![Baton demo video on YouTube](docs/video/youtube-thumbnail.png)](https://youtu.be/iWTv73EaDRU)
 
-**[Watch the demo video (4 min 20 s)](https://youtu.be/iWTv73EaDRU)**
+**[Watch the demo video (4 min 20 s)](https://youtu.be/iWTv73EaDRU)** · **[Devpost submission](https://devpost.com/software/baton-jwe4pi)**
 
 ## What it does
 
