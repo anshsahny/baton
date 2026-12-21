@@ -976,3 +976,7 @@ Deployed: **10.0.0**, then **10.2.0** (development). Results are in `docs/TEST_R
   - **Decision (Ansh, 2026-12-21): skip the Marketplace bonus.** One app, shared by install link.
 - **MCP exposure is off by default.** A site or org admin turns it on per site, under Atlassian Administration → Apps → Sites → site → Connected apps → Baton. From Jan 5, 2027, apps with `rovo:mcp` must declare `app.rovo`; Baton already does.
 - The Forge CLI in the project (16.1.0) warns that it's out of date. Not updated, to keep the toolchain fixed until submission.
+- **The install link's screen offers Confluence as a tick box.** It's titled "Install 'Baton' by <Company/Department>" and lists only sites you're an admin of. Baton is installed in Jira, and "Select any additional Atlassian apps" has a Confluence tick box. One install covers both. This settles the open question from Phase 2.
+- **Forge LLMs and the Teamwork Graph both work on a free developer site.** That site indexed 36/36 demo items 19 s after Create, and Haiku and Sonnet both answered.
+- `forge logs -e production` showed the logs of a link install on a site owned by another account.
+- Solo mode was seen on a site for the first time, in the fresh install (`docs/TEST_REPORT.md`).

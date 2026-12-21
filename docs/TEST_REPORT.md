@@ -18,7 +18,7 @@ How each result was checked:
 | App review and security review, findings fixed | Pass |
 | Dev-only views removed | Pass |
 | Personal data: minimised, expires, reported | Pass. The first weekly run worked on the site; see [Personal data](#personal-data). |
-| Fresh install on a second site | **Moved to Phase 10** (below) |
+| Fresh install on a second site | Pass in Phase 10, on a new free site with production 2.0.0 ([below](#fresh-install)). Not done on a second Rovo site |
 
 ## Error matrix
 
@@ -67,20 +67,24 @@ Ansh, 2026-12-19, on 10.0.0. He reported three things, and nothing else wrong. T
 
 ## Fresh install
 
-**Moved to Phase 10** (Ansh, 2026-12-20). It uses the real install link there, as judges will. Install links only work for a production deploy, and installing from the CLI as the app's owner wouldn't test the consent judges see.
+Phase 10, 2026-12-21. Ansh used the real install link (production **2.0.0**) on a new free developer site, signed in as a new account that isn't a Baton contributor, the same as a judge. Checked on the site and in `forge logs -e production`.
 
-1. **A free developer site (no Rovo):** the install link, admin consent, an empty site, and Baton without Rovo.
-2. **A Rovo site from another account**, if one is available.
+| Step | Result |
+|---|---|
+| Install | One screen: "Install 'Baton' by Independent developer". It lists only sites you're an admin of, installs in Jira, and offers Confluence as a tick box. One install covers both. |
+| Setup → Create demo workspace | All 9 steps in about 33 s. The graph had indexed 36/36 items 19 s later. |
+| Diagnostics | Everything OK: scopes, graph, indexing, Forge LLM, Confluence, Jira admin. The 6 graph queries with nothing to show on a new site are "Info". Rovo is "Info". |
+| Plan a handoff → pack ready | 11 s. AI done 28 s after the start: 20 decisions, none rejected, an 8-line summary. |
+| Solo mode, first time on a site | "Nobody else is connected to this work yet". No successors were invented, and the summary says someone must choose one. |
+| Hand over | 4.7 s. Created the Handoff work item and the Confluence handover page. Left 23 items unowned and listed 15 pages, since there was nobody to give them to. |
+| First Baton screen to pack ready | 1 min 44 s. Install time wasn't measured. The 5-minute target holds if installing took under 3 minutes. |
+| Errors | None reported by Ansh, and none in the production logs. |
+| Logs | Production logged no names or content: the development-only digests didn't run. |
 
-| Step | Free site | Rovo site |
-|---|---|---|
-| Install and consent | | |
-| Setup → Create demo workspace | | |
-| Plan a handoff → pack ready | | |
-| Hand over | | |
-| Radar | | |
-| Agent | no Rovo: expect no agent, no errors | |
-| Install to pack ready (target: under 5 min) | | |
+**Not checked:**
+- The radar, the agent and MCP on production. Their code is the same as development, where they were checked in Phases 6–8.
+- A second site with Rovo. None was available.
+- Connecting Confluence after an install without it.
 
 ## App review
 

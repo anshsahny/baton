@@ -14,9 +14,8 @@ From install to your first handoff pack takes about 5 minutes.
 ## 1. Install (about 1 minute)
 
 1. Open the install link: **[Install Baton](https://developer.atlassian.com/console/install/69c8139e-847b-44a8-8f25-8f47ecccd48f?signature=AYABeMLk2SszVuDhaSPU7YXD7skAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB8M8EeHEtPmV54aTJ5e7HiAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDNFja6gCzyBWtNY5ygIBEIA7Kk9AF%2BpwFXLMqimfsvDBFJzYjsm2N27r%2F80ayoRoCJSz1BRLRwusVSbngUhqMEYDb8xXS1983jsDGiUAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGLi4QaRCC%2BKnNDJGUarjZOAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMptUhcP5DD3VD%2FYXvAgEQgDvd4kiZKCjKyvRHyMovjDQI2tpTiydGTHQdeVRrc4SG6RRMwyNWtRtiToYSjZI0xRPVC4m54yx5s8MtxAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAfnjsn9EEnjA%2BEokngv1BXAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxXMpi3vDX0cAPhWS4CARCAOxFVpC59dRkL%2FKZdhyXmglUx966UgSvFFde2TksYRktx1Be5iTVoE2%2F17p6xtKJ82rO%2FNl%2F%2BwAwcHOAuAgAAAAAMAAAQAAAAAAAAAAAAAAAAAM6HsmD3pckLHuXNmDJbPsH%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKLhOlqpYgb%2FVluYDgX%2FOcTxnVnhKNmMsv1whvoR%2FurqtdECC6SXCnCHVR1xyYs3tvMswMoClp3Uqu1u%2FoPbnNbceM%3D&product=jira&product=confluence)**
-2. Choose your site and **Jira**, review the permissions, and install.
-3. Open the same link again and install Baton in **Confluence** on the same site. Baton writes handover pages and reads source pages there.
-4. In Jira, open **Apps** and choose **Baton**.
+2. Choose your site. Baton installs in **Jira**. Under **Select any additional Atlassian apps**, tick **Confluence**: Baton writes handover pages and reads source pages there. Then select **Install**.
+3. In Jira, open **Apps** and choose **Baton**.
 
 Why Baton asks for each permission:
 
@@ -42,7 +41,7 @@ This creates the Jira project and Confluence space **Phoenix Payments**: a payme
 ## 3. A three-minute tour
 
 1. **Plan a handoff.** Open **Handoffs**, then **New handoff**. Pick yourself, a reason and a last day, then **Build handoff pack**.
-   - The pack is ready in 10–15 seconds. The AI summary and decisions arrive about 10 seconds later.
+   - The pack is ready in 10–15 seconds. The AI summary and decisions arrive 15–20 seconds later.
    - Every decision shows its exact quote and a link to its source. Baton checks each quote against the source and drops any that don't match.
 2. **Review and hand over.**
    - Each item has a suggested successor and the reasons for it. You can change any of them.
@@ -77,7 +76,7 @@ Start with **Setup → Diagnostics → Check again**. Each check says what's wro
 | You see | Do this |
 |---|---|
 | An empty or thin pack right after creating the demo workspace | The Teamwork Graph is still indexing. Wait until Diagnostics shows N/N items, then **Rebuild pack**. |
-| "Connect Baton to Confluence" | Install Baton in Confluence on the same site (step 1.3). Until then, the Handoff work item holds the whole handover. |
+| "Connect Baton to Confluence" | Confluence wasn't ticked at install. Open the install link again, choose the same site and tick **Confluence**. Until then, the Handoff work item holds the whole handover. |
 | "Baton has used this hour's AI allowance" | Forge LLMs give each app a shared hourly allowance. The rest of the pack is complete. **Rebuild pack** after the hour. |
 | "Atlassian was busy" | Wait a minute, then **Rebuild pack** or **Scan again**. |
 | No Baton agent in Rovo | The site needs Rovo. The rest of Baton works without it. |
