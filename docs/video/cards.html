@@ -276,6 +276,11 @@
 <section class="overlay" id="o7-rovo"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>Rovo agent</b><span>· read-only actions, as you</span></div></section>
 <section class="overlay" id="o8-mcp"><div class="lt"><svg class="mark"><use href="#baton"/></svg><b>MCP server</b><span>· the same tools in any client</span></div></section>
 
-<script>if (location.hash === '#all') document.body.classList.add('all');</script>
+<script>
+  if (location.hash === '#all') document.body.classList.add('all');
+  // ?h=1280 makes every section taller (1920×1280 is 3:2, for the Devpost gallery); content stays centred.
+  const h = new URLSearchParams(location.search).get('h');
+  if (h) document.querySelectorAll('section').forEach((s) => { s.style.height = `${Number(h)}px`; });
+</script>
 </body>
 </html>
