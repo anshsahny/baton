@@ -242,6 +242,8 @@ To retake after the hand over, repeat steps 4–6 of "Before you film" (about 2 
 
 ## Upload to YouTube
 
+**Published:** https://youtu.be/iWTv73EaDRU (public, 4:20).
+
 1. youtube.com → **Create** → **Upload video**, and choose the file.
 2. **Title:** `Baton: handoffs that keep the context (Codegeist 2026)`
 3. **Description:**

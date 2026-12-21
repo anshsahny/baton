@@ -2,7 +2,7 @@
 
 Baton plans handoffs when people leave, go on leave or change teams, and flags work that only one person knows. It runs entirely on Atlassian: no outside servers, and the AI is Atlassian-hosted (Forge LLMs).
 
-From install to your first handoff pack takes about 5 minutes.
+From install to your first handoff pack takes about 5 minutes. To see it working first, watch the [demo video](https://youtu.be/iWTv73EaDRU) (4 min 20 s).
 
 ## What you need
 

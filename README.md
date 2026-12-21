@@ -4,6 +4,10 @@
 
 Baton is an Atlassian Forge app (Codegeist 2026). It turns a departure, leave or team change into a reviewed, one-click handoff built from Teamwork Graph context, and flags single points of failure before anyone leaves.
 
+[![Baton demo video on YouTube](docs/video/youtube-thumbnail.png)](https://youtu.be/iWTv73EaDRU)
+
+**[Watch the demo video (4 min 20 s)](https://youtu.be/iWTv73EaDRU)**
+
 ## What it does
 
 - **Handoff packs.** Pick a person, a reason and a last day. Baton gathers their open work, pages, teams, goals and pull requests from the Teamwork Graph, Jira and Confluence, as you. It suggests a successor for each item with its reasons, and finds the decisions they recorded, each with an exact quote that Baton checks against the source.
